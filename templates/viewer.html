@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Панель аудитории — ППЭ ИП</title><link rel="icon" href="/static/img/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/css/viewer.css" />
+  <link rel="stylesheet" href="/static/css/viewer-v2.css?v={{ version }}">
+</head>
+
+<body class="viewer" data-version="{{ version }}">
+
+  <div class="viewerTools" aria-label="Инструменты панели"><span id="boardConnection" class="board-lamp connecting" role="status" title="Подключение к штабу" aria-label="Подключение к штабу"></span>
+    <button id="btnToolPen" class="toolBtn is-active" type="button" title="Карандаш" aria-label="Карандаш"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 4 5 5M4 20l4-1L20 7a2.8 2.8 0 0 0-4-4L4 15l-1 6 5-2"/></svg></button>
+    <button id="btnToolEraser" class="toolBtn" type="button" title="Ластик" aria-label="Ластик"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 13 9-9a2 2 0 0 1 3 0l5 5a2 2 0 0 1 0 3l-8 8H8l-4-4a2 2 0 0 1 0-3Z"/><path d="m9 8 8 8M12 20h9"/></svg></button>
+    <button id="btnFullscreen" class="toolBtn fullscreenBtn" type="button" title="Полный экран" aria-label="Полный экран"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H4a1 1 0 0 0-1 1v4M16 3h4a1 1 0 0 1 1 1v4M3 16v4a1 1 0 0 0 1 1h4M21 16v4a1 1 0 0 1-1 1h-4"/></svg></button>
+  </div>
+
+  <div class="viewerPage">
+
+    <aside class="leftPanel">
+      <div class="leftStack">
+
+        <div id="orgCard" class="sideCard sideCard--half">
+          <div class="sideTitle">Код образовательной организации</div>
+          <div id="orgText" class="sideBody sideBody--reserve sideBody--org sideBody--left"></div>
+        </div>
+
+        <div class="sideCard sideCard--quarter">
+          <div class="sideTitle">Время начала – окончания экзамена</div>
+          <div class="timePadWrap">
+            <canvas id="timePad"></canvas>
+          </div>
+        </div>
+
+        <div class="sideCard sideCard--quarter">
+          <div class="sideTitle">Дата ознакомления с результатами</div>
+          <div class="sideContent">
+            <div id="resultDateText" class="sideBody sideBody--reserve sideBody--date sideBody--center"></div>
+          </div>
+        </div>
+
+      </div>
+    </aside>
+
+    <main class="viewerMain">
+
+      <header class="topBar">
+        <div id="clockBar" class="clockBar">--:--</div>
+      </header>
+
+      <section class="sheetArea">
+        <div id="sheetFrame" class="sheetFrame">
+          <div id="stageWrap" class="stageWrap">
+            <div id="stage" class="stage">
+              <img id="bg" alt="blank" />
+              <canvas id="ink"></canvas>
+              <div id="overlay"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="bottomBar">
+
+        <div class="bottomCard bottomAudio">
+          <div class="bottomLabel">Аудио</div>
+          <audio id="examAudio" controls preload="none"></audio><div class="audio-status" id="audioStatus" role="status">Проверка инструкции…</div><progress class="audio-progress" id="audioProgress" max="100" value="0" hidden></progress><button id="retryAudio" class="audio-retry" type="button" hidden>Повторить загрузку</button><button id="applyPendingAudio" class="audio-retry" type="button" hidden>Применить новую инструкцию</button>
+        </div>
+
+        <div class="bottomCard bottomActions">
+          <div class="bottomTitle">Управление</div>
+
+
+          <div id="statusButtons" class="dynamic-buttons" aria-label="Статусы экзамена"></div>
+        </div>
+
+        <div class="bottomCard bottomCall">
+          <div class="bottomTitle">Вызов</div>
+
+          <div id="requestButtons" class="dynamic-buttons" aria-label="Вызовы"></div><div id="statusToast" class="statusToast" role="status" aria-live="polite"></div>
+        </div>
+
+      </section>
+
+    </main>
+
+  </div>
+
+  <div id="boardBlock" class="board-block" hidden><div><h1>Аудитория не определена</h1><p id="boardBlockReason"></p><button type="button" id="retryAssignment">Проверить назначение</button></div></div>
+  <div id="specialMenu" class="special-layer" hidden><div class="special-dialog" role="dialog" aria-modal="true" aria-labelledby="specialTitle"><div class="special-head"><h2 id="specialTitle">Специальные действия</h2><button id="closeSpecial" type="button" aria-label="Закрыть">×</button></div><p>Служебные отметки и приоритетные обращения</p><div id="specialButtons"></div></div></div>
+  <script src="/static/js/common.js?v={{ version }}"></script>
+  <script src="/static/js/media-cache.js?v={{ version }}"></script>
+  <script src="/static/js/viewer.js?v={{ version }}"></script>
+  <script src="/static/js/viewer-runtime.js?v={{ version }}"></script>
+</body>
+</html>

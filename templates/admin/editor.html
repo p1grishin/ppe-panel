@@ -1,0 +1,72 @@
+{% extends "admin/base.html" %}
+{% block title %}Редактор шаблона{% endblock %}
+
+{% block content %}
+<div class="editorPage">
+
+  <div class="editorLayout">
+    <aside class="card editorSidebar">
+      <header class="editor-sidebar-head"><h1>Редактор бланка</h1><div class="actions"><button id="btnCreateRequiredFields" class="btn btn-small" type="button">Обязательные поля</button><button id="btnSaveTemplate" class="btn btn-primary btn-small" type="button">Сохранить</button></div></header>
+      <div class="editor-sidebar-scroll">
+      <div class="formBlock">
+        <label class="formLabel" for="fieldIdInput">ID</label>
+        <input id="fieldIdInput" class="formInput" type="text" placeholder="например region_code">
+      </div>
+
+      <div class="formBlock">
+        <label class="formLabel" for="fieldLabelInput">Название</label>
+        <input id="fieldLabelInput" class="formInput" type="text" placeholder="например Код региона">
+      </div>
+
+      <div class="formBlock">
+        <label class="formLabel" for="fieldTypeSelect">Тип</label>
+        <select id="fieldTypeSelect" class="formInput">
+          <option value="grid">Клетки (1 ряд)</option>
+          <option value="draw">Рисование (карандаш)</option>
+        </select>
+      </div>
+
+      <div class="formBlock" id="colsBlock">
+        <label class="formLabel" for="fieldColsInput">Количество клеток (cols)</label>
+        <input id="fieldColsInput" class="formInput" type="number" min="1" max="80" step="1" value="2">
+      </div>
+
+      <div class="sidebarActions">
+        <button id="btnAddField" class="btn btn-secondary" type="button">Добавить</button>
+          <button id="btnStartRect" class="btn btn-primary" type="button">Выделить область</button>
+        <button id="btnDeleteField" class="btn btn-danger" type="button">Удалить</button>
+      </div>
+
+        <div class="helpText">
+          <div>1) Выбери поле в списке</div>
+          <div>2) Нажми «Выделить область» и обведи прямоугольник мышью</div>
+          <div>3) Отпусти кнопку мыши — координаты сохранятся автоматически</div>
+          <div>Зажмите колёсико и тяните — перемещение бланка</div>
+          <div>Вращайте колесо — масштаб. Также работает Space + перетаскивание.</div>
+        </div>
+
+      <div id="fieldsList" class="fieldsList"></div>
+
+      <div id="editorStatus" class="status"></div></div>
+    </aside>
+
+    <section class="card editorCanvasCard">
+      <div class="canvasToolbar">
+        <label class="editor-label-switch"><input id="showFieldLabels" type="checkbox"> Подписи полей</label>
+        <button id="btnFitCanvas" class="btn btn-small" type="button">Вписать и центрировать</button>
+      </div>
+
+      <div id="canvasWrap" class="canvasWrap">
+        <div id="canvasStage" class="canvasStage">
+          <img id="templateImage" class="templateImage" alt="Бланк" draggable="false">
+          <canvas id="overlayCanvas" class="overlayCanvas"></canvas>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+
+
+
+{% endblock %}
+{% block scripts %}<script type="module" src="/static/js/editor.js?v={{ version }}"></script>{% endblock %}

@@ -1,0 +1,4 @@
+*.mp3 binary
+*.sh text eol=lf
+*.py text eol=lf
+*.yml text eol=lf

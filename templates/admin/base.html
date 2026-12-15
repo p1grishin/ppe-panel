@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="csrf-token" content="{{ csrf }}">
+  <title>{{ page_title }} — ППЭ ИП</title>
+  <link rel="icon" href="/static/img/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/css/admin.css?v={{ version }}">
+  {% block head %}{% endblock %}
+</head>
+<body class="adminBody" data-page="{{ page }}">
+<a class="skip-link" href="#adminContent">Перейти к содержимому</a>
+<aside class="sidebar" id="sidebar">
+  <a class="brand" href="/admin/dashboard"><span class="brand-mark">П</span><span><span id="sidebarPpeCode">ППЭ{% if header_ppe_code %} № {{ header_ppe_code }}{% endif %}</span><small>Центр управления экзаменом</small></span></a>
+  <div class="nav-caption">Рабочее пространство</div>
+  <nav aria-label="Разделы управления">
+    {% set links = [('dashboard','◫','Штаб экзамена'),('rooms','▦','Подготовка экзамена'),('appearance','⚙','Настройки панели'),('template-editor','▧','Редактор бланка'),('journal','≡','Журнал событий'),('updates','↻','Обновление')] %}
+    {% for key,icon,label in links %}<a href="/admin/{{ key }}" class="nav-link{% if page==key or key=='rooms' and page in ['room-registry','subjects','events','sounds'] %} active{% endif %}" data-nav="{{ key }}"><span class="nav-icon" aria-hidden="true">{{ icon }}</span><span>{{ label }}</span>{% if key=='dashboard' %}<span class="nav-counter" id="navRequestCount" hidden>0</span>{% endif %}</a>{% endfor %}
+  </nav>
+  <div class="sidebar-bottom"><span class="version">Версия {{ version }}</span><span class="sidebar-note">События сохраняются в базе данных</span></div>
+</aside>
+<div class="admin-workspace">
+  <header class="topbar">
+    <button class="icon-button menu-toggle" id="menuToggle" aria-label="Меню">☰</button>
+    <div class="topbar-day"><span class="small-label">Текущий день</span><strong id="currentDayLabel">Подключение…</strong></div>
+    <div class="topbar-actions"><span class="connection-badge connecting" id="adminConnection" role="status"><i></i><span>Подключение</span></span><a class="btn header-links" id="headerPanelLinks" href="/api/panel-links" title="Скачать ярлыки всех кабинетов из реестра">↓ Ярлыки для панелей</a><button class="btn sound-control sound-blocked" id="enableSound" type="button" data-sound-control aria-pressed="false">Разрешить звук</button><button class="btn btn-quiet" id="testGlobalSound" type="button" data-sound-control title="Проверить звук оповещений">Проверить</button><span class="user-name">{{ username }}</span><button class="btn btn-quiet" id="logoutButton" type="button">Выйти</button></div>
+  </header>
+  <div class="connection-warning" id="connectionWarning" hidden>Связь с сервером потеряна. Данные могут быть устаревшими. Подключаемся повторно…</div>
+  <div class="remote-warning" id="remoteWarning" hidden>Настройки изменены в другом окне. Здесь есть несохранённые изменения. <button id="reloadRemote" type="button">Загрузить актуальные данные</button></div>
+  <main class="adminMain" id="adminContent">{% block content %}{% endblock %}</main>
+</div>
+<div class="toast-host" id="toastHost" aria-live="polite"></div>
+<aside class="alert-host" id="alertHost" aria-label="Новые сообщения"></aside>
+<div class="modal-layer" id="modalLayer" hidden><div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle"><div class="modal-head"><h2 id="modalTitle"></h2><button type="button" class="icon-button" id="closeModal" aria-label="Закрыть">×</button></div><div id="modalBody"></div></div></div>
+<script src="/static/js/common.js?v={{ version }}"></script>
+<script src="/static/js/alerts-sound.js?v={{ version }}"></script>
+<script src="/static/js/admin-live.js?v={{ version }}"></script>
+<script src="/static/js/updates.js?v={{ version }}"></script>
+{% block scripts %}<script type="module" src="/static/js/admin.js?v={{ version }}"></script>{% endblock %}
+</body></html>

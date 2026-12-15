@@ -1,0 +1,724 @@
+{
+  "schema_version": 1,
+  "preset_id": "ppe-exams-2026",
+  "version": "2026.1",
+  "title": "ЕГЭ и ОГЭ — 2026",
+  "source": {
+    "document": "Статусы_ЕГЭ_ОГЭ_2026(1).pdf",
+    "sha256": "1ad11de26de1033504b58dde741137bdc2c4c3facc3dce49119c231cfa871657",
+    "description": "Предметные статусы по двум таблицам, предоставленным владельцем проекта."
+  },
+  "audio_groups": {
+    "ege_common": "Общая ЕГЭ",
+    "ege_written": "ИЯ — письменная",
+    "ege_preparation": "ИЯ — подготовка",
+    "ege_conduct": "ИЯ — проведение",
+    "ege_computer": "КЕГЭ",
+    "oge_common": "Общая ОГЭ",
+    "oge_physics": "КОГЭ — физика",
+    "oge_it": "КОГЭ — информатика",
+    "oge_biology": "КОГЭ — биология",
+    "oge_history": "КОГЭ — история",
+    "oge_geography": "КОГЭ — география",
+    "oge_foreign": "КОГЭ — ИЯ"
+  },
+  "items": [
+    {
+      "id": "preset_ege_01_standard",
+      "preset_key": "ege_01_standard",
+      "exam_kind": "ege",
+      "room_role": "standard",
+      "full_name": "ЕГЭ Русский язык",
+      "short_name": "РУС",
+      "code": "01",
+      "profile": "standard",
+      "status_codes": [
+        "print_started",
+        "print_finished",
+        "exam_started",
+        "exam_finished"
+      ],
+      "audio_group": "ege_common",
+      "audio_file": ""
+    },
+    {
+      "id": "preset_ege_02_standard",
+      "preset_key": "ege_02_standard",
+      "exam_kind": "ege",
+      "room_role": "standard",
+      "full_name": "ЕГЭ Математика (профиль)",
+      "short_name": "МАТ",
+      "code": "02",
+      "profile": "standard",
+      "status_codes": [
+        "print_started",
+        "print_finished",
+        "exam_started",
+        "exam_finished"
+      ],
+      "audio_group": "ege_common",
+      "audio_file": ""
+    },
+    {
+      "id": "preset_ege_03_standard",
+      "preset_key": "ege_03_standard",
+      "exam_kind": "ege",
+      "room_role": "standard",
+      "full_name": "ЕГЭ Физика",
+      "short_name": "ФИЗ",
+      "code": "03",
+      "profile": "standard",
+      "status_codes": [
+        "print_started",
+        "print_finished",
+        "exam_started",
+        "exam_finished"
+      ],
+      "audio_group": "ege_common",
+      "audio_file": ""
+    },
+    {
+      "id": "preset_ege_04_standard",
+      "preset_key": "ege_04_standard",
+      "exam_kind": "ege",
+      "room_role": "standard",
+      "full_name": "ЕГЭ Химия",
+      "short_name": "ХИМ",
+      "code": "04",
+      "profile": "standard",
+      "status_codes": [
+        "print_started",
+        "print_finished",
+        "exam_started",
+        "exam_finished"
+      ],
+      "audio_group": "ege_common",
+      "audio_file": ""
+    },
+    {
+      "id": "preset_ege_06_standard",
+      "preset_key": "ege_06_standard",
+      "exam_kind": "ege",
+      "room_role": "standard",
+      "full_name": "ЕГЭ Биология",
+      "short_name": "БИО",
+      "code": "06",
+      "profile": "standard",
+      "status_codes": [
+        "print_started",
+        "print_finished",
+        "exam_started",
+        "exam_finished"
+      ],
+      "audio_group": "ege_common",
+      "audio_file": ""
+    },
+    {
+      "id": "preset_ege_07_standard",
+      "preset_key": "ege_07_standard",
+      "exam_kind": "ege",
+      "room_role": "standard",
+      "full_name": "ЕГЭ История",
+      "short_name": "ИСТ",
+      "code": "07",
+      "profile": "standard",
+      "status_codes": [
+        "print_started",
+        "print_finished",
+        "exam_started",
+        "exam_finished"
+      ],
+      "audio_group": "ege_common",
+      "audio_file": ""
+    },
+    {
+      "id": "preset_ege_08_standard",
+      "preset_key": "ege_08_standard",
+      "exam_kind": "ege",
+      "room_role": "standard",
+      "full_name": "ЕГЭ География",
+      "short_name": "ГЕО",
+      "code": "08",
+      "profile": "standard",
+      "status_codes": [
+        "print_started",
+        "print_finished",
+        "exam_started",
+        "exam_finished"
+      ],
+      "audio_group": "ege_common",
+      "audio_file": ""
+    },
+    {
+      "id": "preset_ege_09_written",
+      "preset_key": "ege_09_written",
+      "exam_kind": "ege",
+      "room_role": "written",
+      "full_name": "ЕГЭ Английский язык (письменная часть)",
+      "short_name": "АНГ",
+      "code": "09",
+      "profile": "listening",
+      "status_codes": [
+        "print_started",
+        "print_finished",
+        "listening_finished",
+        "exam_started",
+        "exam_finished"
+      ],
+      "audio_group": "ege_written",
+      "audio_file": ""
+    },
+    {
+      "id": "preset_ege_10_written",
+      "preset_key": "ege_10_written",
+      "exam_kind": "ege",
+      "room_role": "written",
+      "full_name": "ЕГЭ Немецкий язык (письменная часть)",
+      "short_name": "НЕМ",
+      "code": "10",
+      "profile": "listening",
+      "status_codes": [
+        "print_started",
+        "print_finished",
+        "listening_finished",
+        "exam_started",
+        "exam_finished"
+      ],
+      "audio_group": "ege_written",
+      "audio_file": ""
+    },
+    {
+      "id": "preset_ege_11_written",
+      "preset_key": "ege_11_written",
+      "exam_kind": "ege",
+      "room_role": "written",
+      "full_name": "ЕГЭ Французский язык (письменная часть)",
+      "short_name": "ФРА",
+      "code": "11",
+      "profile": "listening",
+      "status_codes": [
+        "print_started",
+        "print_finished",
+        "listening_finished",
+        "exam_started",
+        "exam_finished"
+      ],
+      "audio_group": "ege_written",
+      "audio_file": ""
+    },
+    {
+      "id": "preset_ege_12_standard",
+      "preset_key": "ege_12_standard",
+      "exam_kind": "ege",
+      "room_role": "standard",
+      "full_name": "ЕГЭ Обществознание",
+      "short_name": "ОБЩ",
+      "code": "12",
+      "profile": "standard",
+      "status_codes": [
+        "print_started",
+        "print_finished",
+        "exam_started",
+        "exam_finished"
+      ],
+      "audio_group": "ege_common",
+      "audio_file": ""
+    },
+    {
+      "id": "preset_ege_13_written",
+      "preset_key": "ege_13_written",
+      "exam_kind": "ege",
+      "room_role": "written",
+      "full_name": "ЕГЭ Испанский язык (письменная часть)",
+      "short_name": "ИСП",
+      "code": "13",
+      "profile": "listening",
+      "status_codes": [
+        "print_started",
+        "print_finished",
+        "listening_finished",
+        "exam_started",
+        "exam_finished"
+      ],
+      "audio_group": "ege_written",
+      "audio_file": ""
+    },
+    {
+      "id": "preset_ege_14_written",
+      "preset_key": "ege_14_written",
+      "exam_kind": "ege",
+      "room_role": "written",
+      "full_name": "ЕГЭ Китайский язык (письменная часть)",
+      "short_name": "КИТ",
+      "code": "14",
+      "profile": "listening",
+      "status_codes": [
+        "print_started",
+        "print_finished",
+        "listening_finished",
+        "exam_started",
+        "exam_finished"
+      ],
+      "audio_group": "ege_written",
+      "audio_file": ""
+    },
+    {
+      "id": "preset_ege_18_standard",
+      "preset_key": "ege_18_standard",
+      "exam_kind": "ege",
+      "room_role": "standard",
+      "full_name": "ЕГЭ Литература",
+      "short_name": "ЛИТ",
+      "code": "18",
+      "profile": "standard",
+      "status_codes": [
+        "print_started",
+        "print_finished",
+        "exam_started",
+        "exam_finished"
+      ],
+      "audio_group": "ege_common",
+      "audio_file": ""
+    },
+    {
+      "id": "preset_ege_22_standard",
+      "preset_key": "ege_22_standard",
+      "exam_kind": "ege",
+      "room_role": "standard",
+      "full_name": "ЕГЭ Математика (база)",
+      "short_name": "МАТ",
+      "code": "22",
+      "profile": "standard",
+      "status_codes": [
+        "print_started",
+        "print_finished",
+        "exam_started",
+        "exam_finished"
+      ],
+      "audio_group": "ege_common",
+      "audio_file": ""
+    },
+    {
+      "id": "preset_ege_25_computer",
+      "preset_key": "ege_25_computer",
+      "exam_kind": "ege",
+      "room_role": "computer",
+      "full_name": "ЕГЭ Информатика (КЕГЭ)",
+      "short_name": "ИНФ",
+      "code": "25",
+      "profile": "standard",
+      "status_codes": [
+        "print_started",
+        "print_finished",
+        "exam_started",
+        "exam_finished"
+      ],
+      "audio_group": "ege_computer",
+      "audio_file": ""
+    },
+    {
+      "id": "preset_ege_29_preparation",
+      "preset_key": "ege_29_preparation",
+      "exam_kind": "ege",
+      "room_role": "preparation",
+      "full_name": "ЕГЭ Английский язык (устная часть)",
+      "short_name": "АНГ",
+      "code": "29",
+      "profile": "preparation",
+      "status_codes": [
+        "print_started",
+        "print_finished",
+        "exam_started",
+        "exam_finished"
+      ],
+      "audio_group": "ege_preparation",
+      "audio_file": ""
+    },
+    {
+      "id": "preset_ege_29_conduct",
+      "preset_key": "ege_29_conduct",
+      "exam_kind": "ege",
+      "room_role": "conduct",
+      "full_name": "ЕГЭ Английский язык (устная часть)",
+      "short_name": "АНГ",
+      "code": "29",
+      "profile": "standard",
+      "status_codes": [
+        "exam_started",
+        "exam_finished"
+      ],
+      "audio_group": "ege_conduct",
+      "audio_file": ""
+    },
+    {
+      "id": "preset_ege_30_preparation",
+      "preset_key": "ege_30_preparation",
+      "exam_kind": "ege",
+      "room_role": "preparation",
+      "full_name": "ЕГЭ Немецкий язык (устная часть)",
+      "short_name": "НЕМ",
+      "code": "30",
+      "profile": "preparation",
+      "status_codes": [
+        "print_started",
+        "print_finished",
+        "exam_started",
+        "exam_finished"
+      ],
+      "audio_group": "ege_preparation",
+      "audio_file": ""
+    },
+    {
+      "id": "preset_ege_30_conduct",
+      "preset_key": "ege_30_conduct",
+      "exam_kind": "ege",
+      "room_role": "conduct",
+      "full_name": "ЕГЭ Немецкий язык (устная часть)",
+      "short_name": "НЕМ",
+      "code": "30",
+      "profile": "standard",
+      "status_codes": [
+        "exam_started",
+        "exam_finished"
+      ],
+      "audio_group": "ege_conduct",
+      "audio_file": ""
+    },
+    {
+      "id": "preset_ege_31_preparation",
+      "preset_key": "ege_31_preparation",
+      "exam_kind": "ege",
+      "room_role": "preparation",
+      "full_name": "ЕГЭ Французский язык (устная часть)",
+      "short_name": "ФРА",
+      "code": "31",
+      "profile": "preparation",
+      "status_codes": [
+        "print_started",
+        "print_finished",
+        "exam_started",
+        "exam_finished"
+      ],
+      "audio_group": "ege_preparation",
+      "audio_file": ""
+    },
+    {
+      "id": "preset_ege_31_conduct",
+      "preset_key": "ege_31_conduct",
+      "exam_kind": "ege",
+      "room_role": "conduct",
+      "full_name": "ЕГЭ Французский язык (устная часть)",
+      "short_name": "ФРА",
+      "code": "31",
+      "profile": "standard",
+      "status_codes": [
+        "exam_started",
+        "exam_finished"
+      ],
+      "audio_group": "ege_conduct",
+      "audio_file": ""
+    },
+    {
+      "id": "preset_ege_33_preparation",
+      "preset_key": "ege_33_preparation",
+      "exam_kind": "ege",
+      "room_role": "preparation",
+      "full_name": "ЕГЭ Испанский язык (устная часть)",
+      "short_name": "ИСП",
+      "code": "33",
+      "profile": "preparation",
+      "status_codes": [
+        "print_started",
+        "print_finished",
+        "exam_started",
+        "exam_finished"
+      ],
+      "audio_group": "ege_preparation",
+      "audio_file": ""
+    },
+    {
+      "id": "preset_ege_33_conduct",
+      "preset_key": "ege_33_conduct",
+      "exam_kind": "ege",
+      "room_role": "conduct",
+      "full_name": "ЕГЭ Испанский язык (устная часть)",
+      "short_name": "ИСП",
+      "code": "33",
+      "profile": "standard",
+      "status_codes": [
+        "exam_started",
+        "exam_finished"
+      ],
+      "audio_group": "ege_conduct",
+      "audio_file": ""
+    },
+    {
+      "id": "preset_ege_34_preparation",
+      "preset_key": "ege_34_preparation",
+      "exam_kind": "ege",
+      "room_role": "preparation",
+      "full_name": "ЕГЭ Китайский язык (устная часть)",
+      "short_name": "КИТ",
+      "code": "34",
+      "profile": "preparation",
+      "status_codes": [
+        "print_started",
+        "print_finished",
+        "exam_started",
+        "exam_finished"
+      ],
+      "audio_group": "ege_preparation",
+      "audio_file": ""
+    },
+    {
+      "id": "preset_ege_34_conduct",
+      "preset_key": "ege_34_conduct",
+      "exam_kind": "ege",
+      "room_role": "conduct",
+      "full_name": "ЕГЭ Китайский язык (устная часть)",
+      "short_name": "КИТ",
+      "code": "34",
+      "profile": "standard",
+      "status_codes": [
+        "exam_started",
+        "exam_finished"
+      ],
+      "audio_group": "ege_conduct",
+      "audio_file": ""
+    },
+    {
+      "id": "preset_oge_01_standard",
+      "preset_key": "oge_01_standard",
+      "exam_kind": "oge",
+      "room_role": "standard",
+      "full_name": "ОГЭ Русский язык",
+      "short_name": "РУС",
+      "code": "01",
+      "profile": "standard",
+      "status_codes": [
+        "print_started",
+        "print_finished",
+        "exam_started",
+        "exam_finished"
+      ],
+      "audio_group": "oge_common",
+      "audio_file": ""
+    },
+    {
+      "id": "preset_oge_02_standard",
+      "preset_key": "oge_02_standard",
+      "exam_kind": "oge",
+      "room_role": "standard",
+      "full_name": "ОГЭ Математика",
+      "short_name": "МАТ",
+      "code": "02",
+      "profile": "standard",
+      "status_codes": [
+        "print_started",
+        "print_finished",
+        "exam_started",
+        "exam_finished"
+      ],
+      "audio_group": "oge_common",
+      "audio_file": ""
+    },
+    {
+      "id": "preset_oge_03_computer",
+      "preset_key": "oge_03_computer",
+      "exam_kind": "oge",
+      "room_role": "computer",
+      "full_name": "ОГЭ Физика (КОГЭ)",
+      "short_name": "ФИЗ",
+      "code": "03",
+      "profile": "standard",
+      "status_codes": [
+        "exam_started",
+        "exam_finished"
+      ],
+      "audio_group": "oge_physics",
+      "audio_file": ""
+    },
+    {
+      "id": "preset_oge_04_standard",
+      "preset_key": "oge_04_standard",
+      "exam_kind": "oge",
+      "room_role": "standard",
+      "full_name": "ОГЭ Химия",
+      "short_name": "ХИМ",
+      "code": "04",
+      "profile": "standard",
+      "status_codes": [
+        "print_started",
+        "print_finished",
+        "exam_started",
+        "exam_finished"
+      ],
+      "audio_group": "oge_common",
+      "audio_file": ""
+    },
+    {
+      "id": "preset_oge_05_computer",
+      "preset_key": "oge_05_computer",
+      "exam_kind": "oge",
+      "room_role": "computer",
+      "full_name": "ОГЭ Информатика (КОГЭ)",
+      "short_name": "ИНФ",
+      "code": "05",
+      "profile": "standard",
+      "status_codes": [
+        "exam_started",
+        "exam_finished"
+      ],
+      "audio_group": "oge_it",
+      "audio_file": ""
+    },
+    {
+      "id": "preset_oge_06_computer",
+      "preset_key": "oge_06_computer",
+      "exam_kind": "oge",
+      "room_role": "computer",
+      "full_name": "ОГЭ Биология (КОГЭ)",
+      "short_name": "БИО",
+      "code": "06",
+      "profile": "standard",
+      "status_codes": [
+        "exam_started",
+        "exam_finished"
+      ],
+      "audio_group": "oge_biology",
+      "audio_file": ""
+    },
+    {
+      "id": "preset_oge_07_computer",
+      "preset_key": "oge_07_computer",
+      "exam_kind": "oge",
+      "room_role": "computer",
+      "full_name": "ОГЭ История (КОГЭ)",
+      "short_name": "ИСТ",
+      "code": "07",
+      "profile": "standard",
+      "status_codes": [
+        "exam_started",
+        "exam_finished"
+      ],
+      "audio_group": "oge_history",
+      "audio_file": ""
+    },
+    {
+      "id": "preset_oge_08_computer",
+      "preset_key": "oge_08_computer",
+      "exam_kind": "oge",
+      "room_role": "computer",
+      "full_name": "ОГЭ География (КОГЭ)",
+      "short_name": "ГЕО",
+      "code": "08",
+      "profile": "standard",
+      "status_codes": [
+        "exam_started",
+        "exam_finished"
+      ],
+      "audio_group": "oge_geography",
+      "audio_file": ""
+    },
+    {
+      "id": "preset_oge_09_computer",
+      "preset_key": "oge_09_computer",
+      "exam_kind": "oge",
+      "room_role": "computer",
+      "full_name": "ОГЭ Английский язык (КОГЭ)",
+      "short_name": "АНГ",
+      "code": "09",
+      "profile": "standard",
+      "status_codes": [
+        "exam_started",
+        "exam_finished"
+      ],
+      "audio_group": "oge_foreign",
+      "audio_file": ""
+    },
+    {
+      "id": "preset_oge_10_computer",
+      "preset_key": "oge_10_computer",
+      "exam_kind": "oge",
+      "room_role": "computer",
+      "full_name": "ОГЭ Немецкий язык (КОГЭ)",
+      "short_name": "НЕМ",
+      "code": "10",
+      "profile": "standard",
+      "status_codes": [
+        "exam_started",
+        "exam_finished"
+      ],
+      "audio_group": "oge_foreign",
+      "audio_file": ""
+    },
+    {
+      "id": "preset_oge_11_computer",
+      "preset_key": "oge_11_computer",
+      "exam_kind": "oge",
+      "room_role": "computer",
+      "full_name": "ОГЭ Французский язык (КОГЭ)",
+      "short_name": "ФРА",
+      "code": "11",
+      "profile": "standard",
+      "status_codes": [
+        "exam_started",
+        "exam_finished"
+      ],
+      "audio_group": "oge_foreign",
+      "audio_file": ""
+    },
+    {
+      "id": "preset_oge_12_standard",
+      "preset_key": "oge_12_standard",
+      "exam_kind": "oge",
+      "room_role": "standard",
+      "full_name": "ОГЭ Обществознание",
+      "short_name": "ОБЩ",
+      "code": "12",
+      "profile": "standard",
+      "status_codes": [
+        "print_started",
+        "print_finished",
+        "exam_started",
+        "exam_finished"
+      ],
+      "audio_group": "oge_common",
+      "audio_file": ""
+    },
+    {
+      "id": "preset_oge_13_computer",
+      "preset_key": "oge_13_computer",
+      "exam_kind": "oge",
+      "room_role": "computer",
+      "full_name": "ОГЭ Испанский язык (КОГЭ)",
+      "short_name": "ИСП",
+      "code": "13",
+      "profile": "standard",
+      "status_codes": [
+        "exam_started",
+        "exam_finished"
+      ],
+      "audio_group": "oge_foreign",
+      "audio_file": ""
+    },
+    {
+      "id": "preset_oge_18_standard",
+      "preset_key": "oge_18_standard",
+      "exam_kind": "oge",
+      "room_role": "standard",
+      "full_name": "ОГЭ Литература",
+      "short_name": "ЛИТ",
+      "code": "18",
+      "profile": "standard",
+      "status_codes": [
+        "print_started",
+        "print_finished",
+        "exam_started",
+        "exam_finished"
+      ],
+      "audio_group": "oge_common",
+      "audio_file": ""
+    }
+  ]
+}

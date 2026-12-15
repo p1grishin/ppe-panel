@@ -1,0 +1,26 @@
+services:
+  ppe-panel:
+    image: ppe-panel:2.1.0
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ppe-panel
+    restart: unless-stopped
+    working_dir: /app
+    entrypoint: ["python", "-u", "-m", "uvicorn"]
+    command: ["app:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--ws-ping-interval", "20", "--ws-ping-timeout", "20"]
+    ports:
+      - "${PPE_PORT:-8000}:8000"
+    env_file:
+      - .env
+    environment:
+      TZ: Europe/Moscow
+      PPE_ADMIN_PASSWORD: "${PPE_ADMIN_PASSWORD:?Set PPE_ADMIN_PASSWORD in .env}"
+    volumes:
+      - ./data:/app/data
+    stop_grace_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
