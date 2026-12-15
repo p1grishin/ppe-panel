@@ -23,3 +23,8 @@ backups
 *.log
 .update-*
 deployment
+
+local-only
+docs
+PPE_READY
+PPE_Rename_Audio.cmd

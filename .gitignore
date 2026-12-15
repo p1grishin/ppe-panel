@@ -25,3 +25,8 @@ node_modules/
 .DS_Store
 Thumbs.db
 /deployment/.*
+
+# Local operator guide and audio staging
+/local-only/
+/PPE_READY/
+/PPE_Rename_Audio.cmd
