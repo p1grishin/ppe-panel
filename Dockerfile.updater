@@ -1,0 +1,8 @@
+FROM docker:29-cli AS dockercli
+FROM python:3.12-slim
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 DOCKER_HOST=unix:///var/run/docker.sock DOCKER_CONFIG=/tmp/docker
+WORKDIR /service
+COPY --from=dockercli /usr/local/bin/docker /usr/local/bin/docker
+COPY ppe/__init__.py ppe/release.py /service/ppe/
+COPY update.py /service/
+ENTRYPOINT ["python","-u","/service/update.py"]

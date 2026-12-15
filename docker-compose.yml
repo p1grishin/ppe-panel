@@ -1,6 +1,8 @@
 services:
   ppe-panel:
-    image: ppe-panel:2.1.1
+    extends:
+      file: ./deployment/panel.yml
+      service: panel
     build:
       context: .
       dockerfile: Dockerfile
@@ -15,6 +17,7 @@ services:
       - .env
     environment:
       TZ: Europe/Moscow
+      PPE_BUILD_REPO: "${PPE_TRUSTED_REPOSITORY:-p1grishin/ppe-panel}"
       PPE_ADMIN_PASSWORD: "${PPE_ADMIN_PASSWORD:?Set PPE_ADMIN_PASSWORD in .env}"
     volumes:
       - ./data:/app/data
@@ -24,3 +27,33 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+
+  ppe-updater:
+    image: ppe-updater:local
+    build:
+      context: .
+      dockerfile: Dockerfile.updater
+    container_name: ppe-updater
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - DAC_OVERRIDE
+    environment:
+      PPE_TRUSTED_REPOSITORY: "${PPE_TRUSTED_REPOSITORY:-p1grishin/ppe-panel}"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./data:/data
+      - ./backups:/backups
+      - ./deployment:/deployment
+    stop_grace_period: 90s
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"

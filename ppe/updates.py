@@ -21,7 +21,7 @@ MANAGED = 'github_audio_bindings'
 
 
 def default_repo():
-    value = os.getenv('PPE_UPDATE_REPOSITORY', '').strip() or os.getenv('PPE_BUILD_REPO', '').strip()
+    value = os.getenv('PPE_UPDATE_REPOSITORY', '').strip() or os.getenv('PPE_BUILD_REPO', '').strip() or 'p1grishin/ppe-panel'
     try:
         return gh.repository(value)
     except gh.UpdateError:
@@ -37,15 +37,17 @@ def maintenance(db, repo):
     try:
         info = json.loads((folder / 'status.json').read_text('utf8'))
         age = time.time() - info['time']
-        if info['repo'] != repo or not -5 <= age <= 3600:
+        if not -5 <= age <= 3600:
             return {}
+        if info['repo'] != repo:
+            return {'state':'different_source','message':'Для установки приложения выберите доверенный репозиторий '+info['repo']+'.'}
         if info['state'] == 'ready':
             if age > 15:
                 return {}
             if (folder / 'job.json').exists():
                 return {'state': 'pending'}
         return info
-    except (OSError, ValueError, TypeError, KeyError):
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
         return {}
 
 
@@ -171,12 +173,14 @@ def register_updates(app, db, admin, changed):
             if action == 'install':
                 info = maintenance(db, repo)
                 if info.get('state') != 'ready':
-                    raise DomainError('Запустите update.py на сервере и повторите проверку.', 409)
+                    raise DomainError(info.get('message') or 'Служба обновления недоступна. Проверьте контейнер ppe-updater.', 409)
                 result = gh.latest(repo, VERSION)
                 if (not result['newer'] or result['image'] != payload.get('image')
                         or result['target'] != payload.get('target') or payload.get('confirm') is not True):
                     raise DomainError('Релиз изменился. Повторите проверку и подтвердите установку.', 409)
                 folder = db.data_dir / '.maintenance'
+                if maintenance(db, repo).get('nonce') != info['nonce']:
+                    raise DomainError('Служба обновления перезапустилась. Повторите проверку.', 409)
                 job = {**result, 'nonce': info['nonce'], 'time': time.time()}
                 with tempfile.NamedTemporaryFile(mode='w', dir=folder, delete=False) as tmp:
                     json.dump(job, tmp)

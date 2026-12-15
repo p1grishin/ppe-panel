@@ -12,7 +12,7 @@
     if (content.querySelector('#updateCenter')) return;
     content.innerHTML = `<div id="updateCenter">
       <div class="page-head"><div><h1>Обновление</h1>
-      <p class="muted">Проверка запускается только по вашей команде.</p></div></div>
+      <p class="muted">Проверка и установка запускаются только по вашей команде.</p></div></div>
       <div class="card update-box" aria-busy="true">Загружаем настройки…</div></div>`;
     const root = content.querySelector('#updateCenter');
     const find = css => root.querySelector(css);
@@ -22,9 +22,13 @@
     function render() {
       const repo=cfg.repo;
       release=audio=null;
+      const agent=cfg.state==='ready'?'Служба обновления готова':busyState(cfg.state)?'Идёт обновление':
+        cfg.state==='different_source'?'Выбран другой источник':cfg.state==='error'?'Ошибка обновления':
+        cfg.state==='done'?'Обновление завершено':'Служба обновления недоступна';
       find('.update-box').removeAttribute('aria-busy');
       find('.update-box').innerHTML = `
         <section><div class="up-row"><div><h2>Приложение <span class="up-version">v${esc(cfg.version)}</span></h2>
+        <div class="up-service" data-state="${esc(cfg.state)}">${esc(agent)}</div>
         <p>Установка перезапустит сервер. Выберите время между экзаменами.</p></div>
         ${button('check',titles[0],true)}</div><div id="up-app" class="up-result" role="status">${esc(cfg.message)}</div></section>
         <section><div class="up-row"><div><h2>Аудиоинструкции</h2>
@@ -56,15 +60,17 @@
         await new Promise(resolve=>setTimeout(resolve,3000));
         try {
           const next=await api(endpoint,{timeout:6000});
-          if (next.version!==cfg.version){location.reload();return;}
-          if (['done','error','closed'].includes(next.state)){
+          if (!root.isConnected)return;
+          if (next.message)target.textContent=next.message;
+          if (next.version!==cfg.version && !busyState(next.state)){location.reload();return;}
+          if (['done','error','closed','unavailable'].includes(next.state) || (next.state==='ready' && Date.now()-start>15000)){
             cfg=next; waiting=false;render();return;
           }
           if (!next.state && Date.now()-start>45000)break;
         }catch(_){ /* Expected during container replacement. */ }
       }
       waiting=false; controls(false);
-      target.textContent='Проверьте состояние сервера в окне update.py и обновите страницу.';
+      target.textContent='Проверьте состояние контейнеров ppe-panel и ppe-updater и обновите страницу.';
     }
     root.addEventListener('input',()=>controls(false));
     root.addEventListener('click',async event=>{
@@ -85,10 +91,12 @@
           render();toast('Источник обновлений сохранён.');
         } else if(action==='check'){
           release=await post(action);
+          if (release.state!==cfg.state){cfg={...cfg,state:release.state,message:release.message};
+            const keep=release;render();release=keep;controls(true);}
           const link=`<a href="${esc(release.url)}" target="_blank" rel="noopener noreferrer">v${esc(release.target)} ↗</a>`;
-          area.innerHTML=release.newer?
+          find('#up-app').innerHTML=release.newer?
             `<strong>Доступна ${link}</strong> `+(release.state==='ready'?button('install','Установить '+release.target,true):
-            `<p>На сервере из папки проекта запустите <code>python update.py --repo ${esc(cfg.repo)}</code> и повторите проверку. В Linux используйте python3.</p>`):
+            `<p>${esc(release.state==='different_source'?release.message:'Служба пока не готова. Повторите проверку через несколько секунд. Если проблема осталась, проверьте ppe-updater.')}</p>`):
             `Новых версий нет. Последний релиз ${link}`;
         } else if(action==='install'){
           await post('install',{confirm:true,image:release.image,target:release.target});watch();

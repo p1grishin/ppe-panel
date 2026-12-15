@@ -1,206 +1,346 @@
-"""Run on the Docker host for one short maintenance window. Python 3.11+."""
-import argparse
-from contextlib import contextmanager
-from datetime import datetime
+"""PPE IP maintenance container. No inbound ports and no host command API."""
+import fcntl
 import json
 import os
-from pathlib import Path
 import re
 import secrets
 import shutil
 import subprocess
-import sys
 import tempfile
 import time
+from datetime import datetime, timezone
+from pathlib import Path
 
-from ppe.release import latest, repository, version
+from ppe import release
 
-ROOT = Path(__file__).resolve().parent
-CONFIG = ROOT / 'docker-compose.yml'
-DATA = ROOT / 'data'
+PANEL = 'ppe-panel'
+AGENT = 'ppe-updater'
+DATA = Path('/data')
+BACKUPS = Path('/backups')
+DEPLOY = Path('/deployment')
+SPEC = DEPLOY / 'panel.yml'
+TX = DEPLOY / '.transaction.json'
 BOX = DATA / '.maintenance'
-SERVICE = 'ppe-panel'
-STATE = BOX / 'status.json'
+STATUS = BOX / 'status.json'
 JOB = BOX / 'job.json'
+PROJ = 'com.docker.compose.project'
+SERVICE = 'com.docker.compose.service'
+REPO = release.repository(os.environ.get('PPE_TRUSTED_REPOSITORY', 'p1grishin/ppe-panel'))
 
 
-def run(*args, timeout=150):
-    p = subprocess.run(['docker', *args], cwd=ROOT, stdout=subprocess.PIPE, check=True,
-                       timeout=timeout, encoding='utf8', errors='replace')
-    return p.stdout.strip()
+class Failure(RuntimeError):
+    pass
 
 
-def compose(*args):
-    return run('compose', '-f', CONFIG.name, *args)
-
-
-def health(attempts=1):
-    for i in range(attempts):
-        try:
-            result = json.loads(compose('exec', '-T', SERVICE, 'python', '-c',
-                "import urllib.request;print(urllib.request.urlopen('http://127.0.0.1:8000/health',timeout=3).read().decode())"))
-            if result['ok'] and result['database'] == 'ready':
-                version(result['version'])
-                return result['version']
-        except (subprocess.SubprocessError, ValueError, KeyError):
-            pass
-        if i + 1 < attempts:
-            time.sleep(2)
-    raise RuntimeError('Нет подтверждения готовности сервера и БД.')
-
-
-def atomic(path, content):
-    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
-        f.write(content)
-    os.replace(f.name, path)
-
-
-@contextmanager
-def exclusive():
-    with (ROOT / '.update.lock').open('a+b') as handle:
-        if os.name == 'nt':
-            import msvcrt
-            handle.seek(0)
-            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
-        else:
-            import fcntl
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        yield
-
-
-def change_image(raw, image):
-    text = raw.decode('utf-8')
-    text, count = re.subn(r'(?m)^    image: [^\r\n]+', '    image: ' + image, text)
-    if count != 1 or '      - ./data:/app/data' not in text:
-        raise RuntimeError('Ожидается стандартный docker-compose.yml ППЭ ИП.')
-    # An installed registry image must never be overwritten by a local --build.
-    text = re.sub(r'(?m)^    build:\r?\n      context: \.\r?\n      dockerfile: Dockerfile\r?\n', '', text)
-    if re.search(r'(?m)^    build:', text):
-        raise RuntimeError('Нестандартная секция build. Проверьте Compose.')
-    return text.encode('utf-8')
-
-
-def restart(expected):
-    compose('up', '-d', '--no-build', '--pull', 'never', '--force-recreate', '--no-deps', SERVICE)
-    if health(35) != expected:
-        raise RuntimeError('Запущена другая версия.')
-
-
-def install(result):
-    old, new, image = result['current'], result['target'], result['image']
-    original = CONFIG.read_bytes()
-    updated = change_image(original, image)
-    if not (DATA / 'ppe.sqlite3').is_file() or DATA.is_symlink():
-        raise RuntimeError('Проверьте расположение SQLite в ./data.')
-    if compose('config', '--services') != SERVICE:
-        raise RuntimeError('Поддерживается стандартный Compose с одним сервисом.')
-    container = compose('ps', '-q', SERVICE)
-    if not container or health() != old:
-        raise RuntimeError('Исходный контейнер изменился.')
-    old_id = run('inspect', '--format', '{{.Image}}', container)
-    old_ref = compose('config', '--images')
-    if run('image', 'inspect', '--format', '{{.Id}}', old_ref) != old_id:
-        raise RuntimeError('Локальный образ для отката не совпадает с работающим.')
-    print('Скачиваю', image, flush=True)
-    run('pull', image, timeout=1200)
-    label = run('image', 'inspect', '--format', '{{index .Config.Labels "org.opencontainers.image.version"}}', image)
-    if label != new or CONFIG.read_bytes() != original or compose('ps', '-q', SERVICE) != container:
-        raise RuntimeError('Версия образа или конфигурация сервера изменилась.')
-    data_bytes = sum(p.stat().st_size for p in DATA.rglob('*') if p.is_file() and not p.is_symlink())
-    if shutil.disk_usage(ROOT).free < 2 * data_bytes + 128 * 1024**2:
-        raise RuntimeError('Недостаточно места для копии и отката. Освободите место до остановки сервера.')
-    stamp = datetime.now().strftime('%Y%m%d-%H%M%S') + '-' + secrets.token_hex(3)
-    backup = ROOT / 'backups' / stamp
-    backup.mkdir(parents=True, mode=0o700)
-    (backup / CONFIG.name).write_bytes(original)
-    print('Копия:', backup, flush=True)
-    phase = 'stopping'
+def atomic(path, value):
+    with tempfile.NamedTemporaryFile('w', dir=path.parent, encoding='utf8', delete=False) as tmp:
+        tmp.write(value)
+        tmp.flush()
+        os.fsync(tmp.fileno())
     try:
-        compose('stop', SERVICE)
-        phase = 'copying'
-        shutil.copytree(DATA, backup / 'data', symlinks=True, ignore=shutil.ignore_patterns('.maintenance'))
-        atomic(CONFIG, updated)
-        phase = 'starting'
-        restart(new)
-    except BaseException:
-        print('Установка прервана. Возвращаю прежнюю версию.', flush=True)
-        if phase == 'starting':
-            compose('stop', SERVICE)
-            shutil.copytree(backup / 'data', backup / 'restore', symlinks=True)
-            DATA.rename(backup / 'failed-data')
-            (backup / 'restore').rename(DATA)
-            BOX.mkdir(exist_ok=True)
-        atomic(CONFIG, original)
-        restart(old)
-        print('Прежняя версия снова работает.', flush=True)
-        raise
+        os.replace(tmp.name, path)
+    finally:
+        Path(tmp.name).unlink(missing_ok=True)
+
+
+def docker(*args, timeout=65, env=None):
+    # Do not print inspect output or inherited application secrets.
+    proc = subprocess.run(['docker', *args], capture_output=True, timeout=timeout,
+                          env=env, text=True, encoding='utf8', errors='replace')
+    if proc.returncode:
+        if args[0] == 'pull':
+            raise Failure('Не удалось скачать образ из GHCR. Проверьте доступ к реестру и место на диске.')
+        raise Failure('Ошибка Docker при выполнении операции ' + args[0] + '.')
+    return proc.stdout.strip()
+
+
+def inspect(name):
+    return json.loads(docker('container', 'inspect', name))[0]
+
+
+def find_id(name):
+    return docker('ps','-aq','--no-trunc','--filter',f'name=^/{name}$')
+
+
+def health(ident, attempts=1):
+    for attempt in range(attempts):
+        try:
+            raw = docker('exec', ident, 'python', '-c',
+                         "from urllib.request import urlopen;print(urlopen('http://127.0.0.1:8000/health',timeout=3).read().decode())",
+                         timeout=7)
+            data = json.loads(raw)
+            if data['ok'] and data['database'] == 'ready':
+                release.version(data['version'])
+                return data['version']
+        except (Failure, KeyError, ValueError, OSError, subprocess.SubprocessError):
+            pass
+        if attempt + 1 < attempts:
+            time.sleep(2)
+    raise Failure('Панель не подтвердила готовность приложения и базы данных.')
+
+
+def data_path(container, dest):
+    mounts = [m for m in container['Mounts'] if m['Destination'] == dest and m['Type'] == 'bind' and m['RW']]
+    if len(mounts) != 1 or not mounts[0]['Source']:
+        raise Failure('Ожидалась стандартная папка данных ППЭ.')
+    return mounts[0]['Source']
+
+
+def settings():
+    agent = inspect(AGENT)
+    old = inspect(PANEL)
+    labels = old['Config']['Labels']
+    own = agent['Config']['Labels']
+    project = own.get(PROJ)
+    if (not project or labels.get(PROJ) != project or own.get(SERVICE) != AGENT
+            or labels.get(SERVICE) != PANEL or len(old['Mounts']) != 1
+            or data_path(old, '/app/data') != data_path(agent, '/data')):
+        raise Failure('Сервисы должны принадлежать одному проекту Compose и использовать общую папку data.')
+    if not (DATA / 'ppe.sqlite3').is_file() or not SPEC.is_file() or SPEC.is_symlink():
+        raise Failure('Проверьте файлы data/ppe.sqlite3 и deployment/panel.yml.')
+    networks = old['NetworkSettings']['Networks']
+    if len(networks) != 1 or next(iter(networks)) not in agent['NetworkSettings']['Networks']:
+        raise Failure('Требуется общая сеть двух сервисов Compose.')
+    ports = old['HostConfig']['PortBindings']
+    if set(ports) != {'8000/tcp'} or len(ports['8000/tcp']) != 1:
+        raise Failure('Ожидается один порт панели.')
+    binding = ports['8000/tcp'][0]
+    host, port = binding.get('HostIp',''), binding['HostPort']
+    if not re.fullmatch('[0-9]{1,5}',port) or host not in ('','0.0.0.0','127.0.0.1'):
+        raise Failure('Проверьте привязку порта панели в Docker.')
+    return old, next(iter(networks)), (host+':' if host else '') + port + ':8000'
+
+
+def pin_existing_panel(config):
+    """First start next to an older ZIP installation. Preserve its actual image."""
+    old=config[0]
+    ref=old['Config']['Image']
+    if not re.fullmatch('ghcr.io/'+re.escape(REPO)+r'@sha256:[0-9a-f]{64}',ref):
+        return
+    current=SPEC.read_text(encoding='utf8')
+    if ref in current or not re.search(r'(?m)^    image: ghcr\.io/',current):
+        return
+    if health(old['Id']) in ('2.1.0','2.1.1'):
+        atomic(SPEC,f'services:\n  panel:\n    image: {ref}\n')
+        print('Сохранён работающий образ предыдущей установки.',flush=True)
+
+
+def create_panel(config, image, stamp):
+    old, network, port = config
+    labels = old['Config']['Labels']
+    args = ['create','--name',PANEL,'--network',network,'--network-alias',PANEL,
+            '--restart','unless-stopped','--stop-timeout','20','--publish',port,
+            '--log-driver','json-file','--log-opt','max-size=10m','--log-opt','max-file=3',
+            '--label','ppe.operation='+stamp]
+    # The stopped panel has exactly one verified bind. Reuse it without
+    # translating a Windows path on the Linux side of Docker Desktop.
+    args.extend(['--volumes-from',old['Id']+':rw'])
+    for k, v in labels.items():
+        if k.startswith('com.docker.compose.') and k not in ('com.docker.compose.image','com.docker.compose.replace'):
+            args += ['--label', k+'='+v]
+    args += ['--label','com.docker.compose.image='+docker('image','inspect','--format','{{.Id}}',image)]
+    env = dict(os.environ)
+    for entry in old['Config']['Env']:
+        key, _, val = entry.partition('=')
+        if key == 'TZ' or (re.fullmatch('PPE_[A-Z0-9_]+',key) and key != 'PPE_BUILD_REPO'):
+            env[key] = val
+            args.extend(['--env',key])
+    ident = docker(*args,image,env=env)
+    new = inspect(ident)
+    if len(new['Mounts']) != 1 or data_path(new,'/app/data') != data_path(old,'/app/data'):
+        raise Failure('Новый контейнер не получил исходную папку данных.')
+    docker('start',ident)
+    return ident
+
+
+def restore(backup):
+    saved = backup/'data'
+    if not (saved/'ppe.sqlite3').is_file():
+        raise Failure('Нет полной копии базы. Требуется проверка резервной копии.')
+    # First materialize an independent copy. Keep the original snapshot intact.
+    staging = backup / ('restore-'+secrets.token_hex(4))
+    shutil.copytree(saved,staging,symlinks=True)
+    failed = backup / ('failed-'+secrets.token_hex(4))
+    failed.mkdir()
+    for src in DATA.iterdir():
+        if src.name != '.maintenance':
+            shutil.move(str(src),str(failed/src.name))
+    for src in staging.iterdir():
+        shutil.move(str(src),str(DATA/src.name))
+    staging.rmdir()
+
+
+def recover():
+    if not TX.exists():
+        return
+    tx = json.loads(TX.read_text())
+    stamp = tx['stamp']
+    backup = BACKUPS / stamp
+    ident = tx['id']
+    running = find_id(PANEL)
+    if tx['phase'] == 'committed':
+        if not running or running == ident or inspect(running)['Config']['Labels'].get('ppe.operation') != stamp:
+            raise Failure('Проверьте состояние нового контейнера.')
+        try:
+            ready = health(running, 20) == tx['target']
+        except Failure:
+            ready = False
+        if ready:
+            if find_id('ppe-old-'+stamp)==ident:
+                docker('rm',ident)
+            TX.unlink()
+            return
+        if find_id('ppe-old-'+stamp)!=ident:
+            raise Failure('Старый контейнер уже удалён. Проверьте новую версию.')
+    if running and running != ident:
+        if inspect(running)['Config']['Labels'].get('ppe.operation') != stamp:
+            raise Failure('Обнаружен другой контейнер панели. Автоматическое восстановление остановлено.')
+        if inspect(running)['State']['Running']:
+            docker('stop','-t','20',running)
+        docker('rm',running)
+    if tx['phase'] in ('replacing','committed'):
+        if inspect(ident)['State']['Running']:
+            docker('stop','-t','20',ident)
+        restore(backup)
+        atomic(TX,json.dumps({**tx,'phase':'restored'}))
+    atomic(SPEC,(backup/'panel.yml').read_text('utf8'))
+    if find_id(PANEL)!=ident:
+        docker('rename',ident,PANEL)
+    if not inspect(ident)['State']['Running']:
+        docker('start',ident)
+    if health(ident,35) != tx['version']:
+        raise Failure('Предыдущая версия не ответила после восстановления.')
+    TX.unlink()
+
+
+def deploy(config, old_version, target, image, report):
+    old = config[0]
+    stamp = datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')+'-'+secrets.token_hex(4)
+    backup = BACKUPS / stamp
+    ident = old['Id']
+    if find_id(PANEL) != ident or health(ident) != old_version:
+        raise Failure('Работающая версия изменилась. Повторите проверку.')
+    if any(p.is_symlink() for p in DATA.rglob('*')):
+        raise Failure('В data найдены символические ссылки. Установка отменена до остановки панели.')
+    size = sum(p.stat().st_size for p in DATA.rglob('*') if p.is_file())
+    if shutil.disk_usage(BACKUPS).free < size * 3 + 134217728:
+        raise Failure('Мало места для создания копии и восстановления.')
+    backup.mkdir(mode=0o700)
+    shutil.copyfile(SPEC,backup/'panel.yml')
+    tx = dict(stamp=stamp,id=ident,version=old_version,target=target)
+
+    def phase(value):
+        atomic(TX,json.dumps({**tx,'phase':value}))
+
+    report('installing','Сохраняем резервную копию и переключаем панель…')
+    phase('stopping')
+    try:
+        docker('stop','-t','20',ident)
+        shutil.copytree(DATA,backup/'data',symlinks=True,ignore=shutil.ignore_patterns('.maintenance'))
+        if not (backup/'data/ppe.sqlite3').is_file():
+            raise Failure('Не удалось сохранить базу.')
+        docker('rename',ident,'ppe-old-'+stamp)
+        phase('replacing')
+        new_id = create_panel(config,image,stamp)
+        if health(new_id,35) != target:
+            raise Failure('Версия запущенного приложения отличается от релиза.')
+        atomic(SPEC, f'services:\n  panel:\n    image: {image}\n')
+        phase('committed')
+    except Exception as exc:
+        recover()
+        raise Failure('Обновление отменено. Восстановлена версия '+old_version+'.') from exc
+    docker('rm',ident)
+    TX.unlink()
     return stamp
 
 
-def listen(repo, watch=False):
-    if BOX.is_symlink() or DATA.is_symlink() or not (DATA / 'ppe.sqlite3').is_file():
-        raise RuntimeError('Запустите приложение со стандартной папкой data.')
-    old = health()
-    BOX.mkdir(exist_ok=True)
-    nonce = secrets.token_hex(24)
+def install(job, report):
+    report('installing','Проверяем релиз и версию сервера…')
+    config = settings()
+    old = health(config[0]['Id'])
+    result = release.latest(REPO,old)
+    if not result['newer'] or any(job.get(k)!=result[k] for k in ('repo','current','target','image')):
+        raise Failure('Версия или источник изменились. Проверьте обновление заново.')
+    image, target = result['image'], result['target']
+    report('installing','Скачиваем образ '+target+' из GHCR. Панель продолжает работать.')
+    docker('pull',image,timeout=1200)
+    labels = json.loads(docker('image','inspect','--format','{{json .Config.Labels}}',image))
+    if (labels.get('org.opencontainers.image.version') != target or
+            labels.get('org.opencontainers.image.source','').lower() != 'https://github.com/'+REPO):
+        raise Failure('Версия или источник образа не прошли проверку.')
+    return deploy(config,old,target,image,report)
+
+
+def read_job(nonce):
+    if BOX.is_symlink():
+        raise Failure('Недопустимый каталог обслуживания.')
+    if not JOB.exists():
+        return
+    if JOB.is_symlink() or not JOB.is_file() or JOB.stat().st_size>4096:
+        JOB.unlink(missing_ok=True)
+        raise Failure('Некорректный запрос на обновление.')
+    raw=JOB.read_bytes()
     JOB.unlink(missing_ok=True)
-    STATE.unlink(missing_ok=True)
+    job=json.loads(raw)
+    if (not isinstance(job,dict) or job.get('nonce')!=nonce or job.get('repo')!=REPO
+            or not -5 <= time.time()-job['time'] <= 90):
+        raise Failure('Запрос устарел. Повторите проверку.')
+    return job
+
+
+def serve():
+    if BOX.is_symlink():
+        raise Failure('Недопустимая ссылка вместо каталога обслуживания.')
+    BOX.mkdir(exist_ok=True)
+    nonce=secrets.token_hex(24)
 
     def report(state, message=''):
-        data = dict(repo=repo, nonce=nonce, time=time.time(), state=state, message=message)
-        atomic(STATE, json.dumps(data).encode())
+        if BOX.is_symlink():
+            raise Failure('Каталог обслуживания был заменён.')
+        atomic(STATUS,json.dumps(dict(repo=REPO,nonce=nonce,time=time.time(),state=state,
+                                      message=message,service=AGENT)))
+        if state!='ready':
+            print(state,message,flush=True)
 
-    mode = 'Ожидаю подтверждения администратора' if watch else 'Окно обслуживания открыто на 15 минут'
-    print(f'{mode}. Источник {repo}. Версия {old}.', flush=True)
-    print('В админке нажмите «Проверить обновление приложения». Для выхода нажмите Ctrl+C.', flush=True)
-    deadline = time.monotonic() + 900
-    try:
-        while watch or time.monotonic() < deadline:
-            if not STATE.exists() or time.time() - STATE.stat().st_mtime > 6:
-                report('ready')
-            if JOB.is_file() and not JOB.is_symlink():
-                with JOB.open('rb') as stream:
-                    job = json.loads(stream.read(4096))
-                JOB.unlink(missing_ok=True)
-                if (not isinstance(job, dict) or job.get('nonce') != nonce or job.get('repo') != repo
-                        or not 0 <= time.time() - job['time'] <= 90):
-                    continue
-                report('installing')
-                # Values from the web application are never passed to Docker.
-                result = latest(repo, old)
-                if not result['newer'] or any(result[k] != job.get(k) for k in ('current','target','image')):
-                    raise RuntimeError('Релиз изменился. Проверьте обновление заново.')
-                stamp = install(result)
-                msg = f"Установлена версия {result['target']}. Копия сохранена в backups/{stamp}."
-                report('done', msg)
-                print(msg)
-                return
-            time.sleep(2)
-        report('closed')
-    except KeyboardInterrupt:
-        report('closed')
-        raise
-    except BaseException:
-        report('error', 'Установка прервана. Проверьте окно update.py и состояние контейнера.')
-        raise
+    if TX.exists():
+        report('installing','Восстанавливаем состояние после перезапуска…')
+        recover()
+    JOB.unlink(missing_ok=True)
+    last=''
+    while True:
+        try:
+            pin_existing_panel(settings())
+            break
+        except (Failure,OSError,subprocess.SubprocessError) as e:
+            report('unavailable',str(e) if isinstance(e,Failure) else 'Нет доступа к Docker.')
+            time.sleep(8)
+    print('Готов к обновлению', REPO, flush=True)
+    beat=0
+    while True:
+        if time.monotonic()>=beat:
+            report('ready',last)
+            beat=time.monotonic()+6
+        try:
+            job=read_job(nonce)
+            if job is None:
+                time.sleep(2)
+                continue
+            stamp=install(job,report)
+            last=f"Установлена версия {job['target']}. Резервная копия в backups/{stamp}."
+            report('done',last)
+        except Exception as exc:
+            if TX.exists():
+                report('error','Восстановление после прерванного обновления. Проверьте журнал ppe-updater.')
+                raise
+            last=str(exc) if isinstance(exc,(Failure,release.UpdateError)) else 'Не удалось выполнить обновление. Проверьте журнал ppe-updater.'
+            report('error',last)
+            print('Сбой:',type(exc).__name__,flush=True)
+        nonce=secrets.token_hex(24)
+        time.sleep(12)
+        beat=0
 
 
-if __name__ == '__main__':
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--watch', action='store_true', help='Ожидать явных команд администратора без таймера')
-    parser.add_argument('--repo', help='OWNER/REPO')
-    args = parser.parse_args()
-    try:
-        with exclusive():
-            repo = args.repo or run('inspect', '--format', '{{index .Config.Labels "org.opencontainers.image.source"}}',
-                                    compose('ps', '-q', SERVICE))
-            trusted = repository(repo)
-            while True:
-                listen(trusted, args.watch)
-                if not args.watch:
-                    break
-                time.sleep(8)
-    except KeyboardInterrupt:
-        sys.exit('Окно обслуживания закрыто.')
-    except (OSError, subprocess.SubprocessError, ValueError, RuntimeError) as exc:
-        sys.exit(f'Обновление не выполнено. {exc}')
+if __name__=='__main__':
+    with (DEPLOY/'.lock').open('a+b') as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        serve()

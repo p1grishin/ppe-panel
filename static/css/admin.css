@@ -332,3 +332,9 @@ body[data-page="template-editor"] .adminMain{height:calc(100dvh - 64px);min-heig
 #updateCenter button:disabled{cursor:default}
 #updateCenter code{user-select:all;color:var(--ink);font-size:13px}
 @media(max-width:720px){#updateCenter section{padding:16px}#updateCenter .btn{white-space:normal;max-width:100%}}
+
+#updateCenter .up-service{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:550;color:#955a0b;margin-top:8px}
+#updateCenter .up-service:before{content:'';width:8px;height:8px;background:currentColor;border-radius:50%}
+#updateCenter .up-service:is([data-state="ready"],[data-state="done"]){color:var(--green)}
+#updateCenter .up-service:is([data-state="pending"],[data-state="installing"]){color:var(--blue)}
+#updateCenter .up-service[data-state="error"]{color:var(--red)}

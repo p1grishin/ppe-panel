@@ -22,3 +22,4 @@ backups
 *.key
 *.log
 .update-*
+deployment

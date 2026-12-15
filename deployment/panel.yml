@@ -1,0 +1,3 @@
+services:
+  panel:
+    image: ppe-panel:2.1.2

@@ -2,17 +2,21 @@ name: Publish PPE IP
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
 permissions:
-  contents: write
-  packages: write
-concurrency:
-  group: publish-ppe
-  cancel-in-progress: false
+  contents: read
 jobs:
   release:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+      packages: write
+    concurrency:
+      group: publish-ppe
+      cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - name: Check tag and sources
@@ -20,36 +24,54 @@ jobs:
         run: |
           set -euo pipefail
           version=$(python3 -c 'from ppe import VERSION; from ppe.release import version; version(VERSION); print(VERSION)')
-          test "$GITHUB_REF_NAME" = "v$version"
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then test "$GITHUB_REF_NAME" = "v$version"; fi
           python3 scripts/audio.py --check
           python3 -m compileall -q ppe update.py scripts
           for file in static/js/*.js; do node --input-type=module --check < "$file"; done
           echo "VERSION=$version" >> "$GITHUB_ENV"
           echo "REPO=${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
-      - name: Build and smoke test
+      - name: Build panel and updater
         shell: bash
         run: |
           set -euo pipefail
-          image="ghcr.io/$REPO:$VERSION"
           docker build --pull --build-arg "PPE_BUILD_REPO=$REPO" \
             --label "org.opencontainers.image.source=https://github.com/$REPO" \
             --label "org.opencontainers.image.version=$VERSION" \
-            --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$image" .
-          docker run -d --name ppe-test -p 127.0.0.1:18000:8000 -e PPE_ADMIN_PASSWORD="$(openssl rand -hex 24)" "$image"
-          trap 'docker rm -f ppe-test' EXIT
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "ghcr.io/$REPO:$VERSION" .
+          docker build --pull -f Dockerfile.updater --label "org.opencontainers.image.source=https://github.com/$REPO" \
+            --label "org.opencontainers.image.version=$VERSION" --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            -t "ghcr.io/$REPO:updater-$VERSION" .
+      - name: Test two containers, rollback and restart
+        shell: bash
+        run: |
+          set -euo pipefail
+          testdir=$(mktemp -d)
+          mkdir -p "$testdir/deployment"
+          python3 -c 'from scripts.package import runtime_config; import sys; print(runtime_config(sys.argv[1], sys.argv[2]))' "$REPO" "ghcr.io/$REPO:updater-$VERSION" > "$testdir/docker-compose.yml"
+          printf 'services:\n  panel:\n    image: ghcr.io/%s:%s\n' "$REPO" "$VERSION" > "$testdir/deployment/panel.yml"
+          printf 'PPE_ADMIN_PASSWORD=%s\nPPE_PORT=18000\n' "$(openssl rand -hex 24)" > "$testdir/.env"
+          compose=(docker compose -p ppe-ci -f "$testdir/docker-compose.yml" --env-file "$testdir/.env")
+          trap '"${compose[@]}" logs --tail 25; "${compose[@]}" down --remove-orphans' EXIT
+          "${compose[@]}" up -d --no-build --pull never
+          docker exec -i ppe-updater python - "ghcr.io/$REPO:$VERSION" "$VERSION" < scripts/check_containers.py
+          "${compose[@]}" up -d --no-build --pull never
           curl --fail --retry 12 --retry-all-errors --retry-delay 2 http://127.0.0.1:18000/health | \
             python3 -c 'import os,sys,json; d=json.load(sys.stdin); assert d["ok"] and d["version"]==os.environ["VERSION"]'
-      - name: Publish image and release
+      - name: Publish images and release
+        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          image="ghcr.io/$REPO:$VERSION"
-          docker push "$image" | tee "$RUNNER_TEMP/push.log"
-          digest=$(sed -nE 's/.*digest: (sha256:[0-9a-f]{64}).*/\1/p' "$RUNNER_TEMP/push.log" | tail -1)
-          python3 scripts/package.py "$REPO" "$digest"
+          push_image() {
+            docker push "$1" | tee "$RUNNER_TEMP/push.log" >&2 || return 1
+            sed -nE 's/.*digest: (sha256:[0-9a-f]{64}).*/\1/p' "$RUNNER_TEMP/push.log" | tail -1
+          }
+          updater=$(push_image "ghcr.io/$REPO:updater-$VERSION")
+          digest=$(push_image "ghcr.io/$REPO:$VERSION")
+          python3 scripts/package.py "$REPO" "$digest" "$updater"
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "ППЭ ИП $VERSION" --notes "PPE-Image: ghcr.io/$REPO@$digest" \
             "PPE-IP-$VERSION-install.zip"
