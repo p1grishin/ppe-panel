@@ -4,6 +4,54 @@
     "ege_09_written": {
       "size": 13328717,
       "sha256": "9c8211dde524bde29df5594fcaf3c00ac6c8fcfded5536836862b5f836a76721"
+    },
+    "ege_22_standard": {
+      "size": 11563257,
+      "sha256": "61ac94e5ce9baeaa1d56d65ce338894ebc58f1311f560381068deef4b0f4d3b9"
+    },
+    "ege_common": {
+      "size": 12922043,
+      "sha256": "d4098e21e5bc3bfc7dad74572f9c9af39ce7211fa78b30c54230c205d40afe2f"
+    },
+    "ege_conduct": {
+      "size": 2777337,
+      "sha256": "1ed104230aef658bb189fb409d115fb0595efac8b41da7e08a70bb15d70a68a3"
+    },
+    "ege_preparation": {
+      "size": 8829386,
+      "sha256": "679a998fd8b083a90dc0144fcea33ccb4a3f3ecaa97196cd42e1fa623ca2393c"
+    },
+    "oge_01_standard": {
+      "size": 11391476,
+      "sha256": "02fbab137efd4ff3275f57f058ad077e261bf8ac4066794466b25ea9550a74a0"
+    },
+    "oge_biology": {
+      "size": 8413517,
+      "sha256": "51701206f5acc3574dbc713d33e572490904d684036629efa663cfb9be4e3456"
+    },
+    "oge_common": {
+      "size": 11202977,
+      "sha256": "9ebc3cb969902417f4a722f817040014be59db734bf5ebdcc8b005a7d6f8f273"
+    },
+    "oge_foreign": {
+      "size": 11447483,
+      "sha256": "11da4ffd9b5c5c79b8b2de0825d9dc7ea656e94fbabfddd60b19174344cded3b"
+    },
+    "oge_geography": {
+      "size": 9382764,
+      "sha256": "7289f424e03a55bb4b0dd2a0ef76689332e0a713fc4b07cbdc8cbe8c9128553b"
+    },
+    "oge_history": {
+      "size": 9152469,
+      "sha256": "a359956805cc6bb8a32db5f1bc56d18a8776144c28008c6494fa3dd37ebb8f9a"
+    },
+    "oge_it": {
+      "size": 10782510,
+      "sha256": "3b4ef6105fe3d9806b1aecfd8b3f5ffbd8a2c8d06fea2da23948ba48e223ec26"
+    },
+    "oge_physics": {
+      "size": 9104821,
+      "sha256": "bd5518f4ce8990eb235e7cc3e2ed75088d72fd5c97cbd55b5cc342150ad3314c"
     }
   }
 }
