@@ -327,14 +327,33 @@ def install(job, report):
     result = release.latest(REPO,old)
     if not result['newer'] or any(job.get(k)!=result[k] for k in ('repo','current','target','image')):
         raise Failure('Версия или источник изменились. Проверьте обновление заново.')
-    image, target = result['image'], result['target']
-    report('installing','Скачиваем образ '+target+' из GHCR. Панель продолжает работать.')
-    docker('pull',image,timeout=1200)
-    labels = json.loads(docker('image','inspect','--format','{{json .Config.Labels}}',image))
-    if (labels.get('org.opencontainers.image.version') != target or
-            labels.get('org.opencontainers.image.source','').lower() != 'https://github.com/'+REPO):
-        raise Failure('Версия или источник образа не прошли проверку.')
-    return deploy(config,old,target,image,report)
+    steps = result['steps']
+    # A legacy panel could confirm just one target, never a batch.
+    if job.get('token') != result['token'] and not ('token' not in job and len(steps) == 1):
+        raise Failure('Список версий или описания изменились. Проверьте обновления заново.')
+    for index, step in enumerate(steps, 1):
+        image, target = step['image'], step['target']
+        prefix = f'Шаг {index} из {len(steps)} · {target}. '
+
+        def progress(state, message):
+            report(state, prefix + message)
+
+        try:
+            if index > 1:
+                config = settings()
+                if health(config[0]['Id']) != old:
+                    raise Failure('Работающая версия изменилась.')
+            progress('installing', 'Скачиваем образ из GHCR. Панель продолжает работать.')
+            docker('pull',image,timeout=1200)
+            labels = json.loads(docker('image','inspect','--format','{{json .Config.Labels}}',image))
+            if (labels.get('org.opencontainers.image.version') != target or
+                    labels.get('org.opencontainers.image.source','').lower() != 'https://github.com/'+REPO):
+                raise Failure('Версия или источник образа не прошли проверку.')
+            stamp = deploy(config,old,target,image,progress)
+            old = target
+        except Exception as exc:
+            raise Failure(prefix + 'Установка остановлена. ' + failure_reason(exc)) from exc
+    return stamp
 
 
 def read_job(nonce):
@@ -364,7 +383,7 @@ def serve():
         if BOX.is_symlink():
             raise Failure('Каталог обслуживания был заменён.')
         atomic(STATUS,json.dumps(dict(repo=REPO,nonce=nonce,time=time.time(),state=state,
-                                      message=message,service=AGENT)))
+                                      message=message,service=AGENT,protocol=2,updater_version=VERSION)))
         if state!='ready':
             print(state,message,flush=True)
 
@@ -392,7 +411,7 @@ def serve():
                 time.sleep(2)
                 continue
             stamp=install(job,report)
-            last=f"Установлена версия {job['target']}. Резервная копия в backups/{stamp}."
+            last=f"Установлена версия {job['target']}. Последняя резервная копия в backups/{stamp}."
             report('done',last)
         except Exception as exc:
             if TX.exists():

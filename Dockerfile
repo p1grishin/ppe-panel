@@ -6,7 +6,7 @@ COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 ARG PPE_BUILD_REPO=""
 ENV PPE_BUILD_REPO=${PPE_BUILD_REPO}
-COPY app.py ./
+COPY app.py CHANGELOG.md ./
 COPY ppe/ ppe/
 COPY presets/ presets/
 COPY static/ static/

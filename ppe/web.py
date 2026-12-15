@@ -655,6 +655,9 @@ def create_app(data_dir: Path | None = None):
                 # One process owns media publication; DB and file revision are published together.
                 with db.write() as cx:
                     db.check_revision(cx,expected_revision)
+                    if category == 'instructions':
+                        from .instruction_names import release_manual
+                        release_manual(db, cx, {name})
                     os.replace(temporary,objects/(sha.hexdigest()+Path(name).suffix.lower()))
                     cx.execute("INSERT INTO media VALUES(?,?,?,?,?) ON CONFLICT(category,name) DO UPDATE SET sha256=excluded.sha256,size=excluded.size,mime=excluded.mime",(category,name,sha.hexdigest(),size,mimetypes.guess_type(name)[0] or "application/octet-stream"))
                     return db.bump(cx)

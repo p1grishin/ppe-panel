@@ -12,12 +12,12 @@ from fastapi import Depends
 from starlette.concurrency import run_in_threadpool
 
 from . import VERSION
+from .instruction_names import MANAGED, target_names
 from .db import DomainError
 from . import release as gh
 
 PREFIX = '/api/admin/updates'
 SOURCE = 'github_source'
-MANAGED = 'github_audio_bindings'
 
 
 def default_repo():
@@ -77,7 +77,9 @@ def audio_plan(db, repo, files):
         managed = db.get_setting(cx, MANAGED, {})
         known = dict(cx.execute("SELECT name,sha256 FROM media WHERE category='instructions'"))
         rev = db.get_setting(cx, 'revision', 1)
-        for row in cx.execute('SELECT * FROM subjects ORDER BY rowid'):
+        rows = cx.execute('SELECT * FROM subjects ORDER BY rowid').fetchall()
+        targets = target_names(rows, files, managed, known)
+        for row in rows:
             key = row['preset_key'] if row['preset_key'] in files else row['audio_group']
             if not row['preset_key'] or key not in files:
                 continue
@@ -91,9 +93,7 @@ def audio_plan(db, repo, files):
             path = db.data_dir / 'media/instructions/objects' / (digest + '.mp3')
             if name and known.get(name) == digest and path.is_file() and path.stat().st_size == item['size']:
                 continue
-            target = f'github-{key}-{digest[:16]}.mp3'
-            if target in known and known[target] != digest:
-                raise gh.UpdateError(f'Имя {target} занято локальным файлом. Проверьте назначения.')
+            target = targets[key]
             changes.append(dict(id=sid, title=row['full_name'], key=key, name=target,
                                 kind='replace' if name else 'add', sha=digest))
             objects.setdefault(digest, dict(key=key, size=item['size']))
@@ -131,7 +131,9 @@ def audio_update(db, repo, token=None):
             managed = db.get_setting(cx, MANAGED, {})
             for row in plan['changes']:
                 sid, name, digest = row['id'], row['name'], row['sha']
-                cx.execute("INSERT OR IGNORE INTO media VALUES ('instructions',?,?,?,'audio/mpeg')",
+                cx.execute("INSERT INTO media VALUES ('instructions',?,?,?,'audio/mpeg') "
+                           "ON CONFLICT(category,name) DO UPDATE SET sha256=excluded.sha256, "
+                           "size=excluded.size,mime=excluded.mime",
                            (name, digest, objects[digest]['size']))
                 cx.execute('UPDATE subjects SET audio_file=? WHERE id=?', (name, sid))
                 managed[sid] = [name, digest]
@@ -141,12 +143,15 @@ def audio_update(db, repo, token=None):
 
 def register_updates(app, db, admin, changed):
     lock = threading.Lock()
+    history = gh.changelog()
 
     def status():
         with db.read() as cx:
             repo = source(db, cx)
         info = maintenance(db, repo)
         return dict(ok=True, version=VERSION, repo=repo, default=default_repo(),
+                    notes=history.get(VERSION, ''), history={v: history[v] for v in list(history)[1:11]},
+                    sequential=info.get('protocol') == 2,
                     state=info.get('state', ''), message=info.get('message', ''))
 
     @app.get(PREFIX)
@@ -169,19 +174,26 @@ def register_updates(app, db, admin, changed):
             if not repo or repo != payload.get('repo'):
                 raise DomainError('Сохраните адрес GitHub и повторите проверку.', 409)
             if action == 'check':
-                return {**here, **gh.latest(repo, VERSION)}
+                result = gh.latest(repo, VERSION)
+                for step in result['steps']:
+                    if not step['notes']:
+                        step['notes'] = history.get(step['target'], '')
+                return {**here, **result}
             if action == 'install':
                 info = maintenance(db, repo)
                 if info.get('state') != 'ready':
                     raise DomainError(info.get('message') or 'Служба обновления недоступна. Проверьте контейнер ppe-updater.', 409)
                 result = gh.latest(repo, VERSION)
-                if (not result['newer'] or result['image'] != payload.get('image')
+                if len(result['steps']) > 1 and info.get('protocol') != 2:
+                    raise DomainError('Для установки по порядку сначала обновите ppe-updater до 2.1.5 или новее.', 409)
+                if (payload.get('token') != result['token'] or not result['newer'] or result['image'] != payload.get('image')
                         or result['target'] != payload.get('target') or payload.get('confirm') is not True):
                     raise DomainError('Релиз изменился. Повторите проверку и подтвердите установку.', 409)
                 folder = db.data_dir / '.maintenance'
                 if maintenance(db, repo).get('nonce') != info['nonce']:
                     raise DomainError('Служба обновления перезапустилась. Повторите проверку.', 409)
-                job = {**result, 'nonce': info['nonce'], 'time': time.time()}
+                job = {key: result[key] for key in ('repo', 'current', 'target', 'image', 'token')}
+                job.update(nonce=info['nonce'], time=time.time())
                 with tempfile.NamedTemporaryFile(mode='w', dir=folder, delete=False) as tmp:
                     json.dump(job, tmp)
                 os.replace(tmp.name, folder / 'job.json')

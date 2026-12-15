@@ -101,6 +101,8 @@ def import_instruction_zip(archive_path, staging, db, expected_revision, replace
                     "INSERT INTO media VALUES('instructions',?,?,?,?) ON CONFLICT(category,name) DO UPDATE SET sha256=excluded.sha256,size=excluded.size,mime=excluded.mime",
                     (name, item["sha"], item["size"], mimetypes.guess_type(name)[0] or "application/octet-stream"),
                 )
+            from .instruction_names import release_manual
+            release_manual(db, cx, set(conflicts))
             revision = db.bump(cx)
     except Exception:
         # A failed file publication or database commit must leave no partial import.

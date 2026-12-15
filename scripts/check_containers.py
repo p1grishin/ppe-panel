@@ -37,14 +37,14 @@ else:
     raise RuntimeError('Update service did not start')
 first = u.settings()
 assert first[0]['Config']['Labels'][u.PROJ]=='ppe-ci'
-assert u.health(first[0]['Id'],20)==version
-assert u.docker('image','inspect','--format','{{.Id}}',image)==first[0]['Image']
+assert u.health(first[0]['Id'],20)=='0.0.1'
+assert u.docker('image','inspect','--format','{{.Id}}','ppe-ci-step:1')==first[0]['Image']
 marker = u.DATA / 'test-marker'
 marker.write_text('before')
 original=u.SPEC.read_bytes()
 print('Testing rollback on a version mismatch',flush=True)
 try:
-    u.deploy(first,version,'0.0.0',image,print)
+    u.deploy(first,'0.0.1','0.0.0',image,print)
 except u.Failure:
     if u.TX.exists() or not list(u.BACKUPS.glob('*/failed-*')):
         raise
@@ -52,9 +52,30 @@ else:
     raise RuntimeError('Rollback not triggered')
 assert u.SPEC.read_bytes()==original and u.find_id(u.PANEL)==first[0]['Id']
 assert marker.read_text()=='before'
-print('Testing successful switch',flush=True)
-stamp=u.deploy(u.settings(),version,version,image,print)
+print('Testing two sequential container switches', flush=True)
+from unittest.mock import patch
+
+# Local test tags instead of the registry. Keep real label and health checks,
+# Docker operations, data backups, container IDs and Compose persistence.
+steps = [dict(target='0.0.2',image='ppe-ci-step:2'), dict(target=version,image=image)]
+plan = dict(repo=u.REPO, current='0.0.1', target=version, image=image,
+            newer=True, steps=steps, token='test')
+real_docker = u.docker
+pulls = []
+
+
+def local_docker(*args, **kwargs):
+    if args[0] == 'pull':
+        pulls.append(args[1])
+        return ''
+    return real_docker(*args, **kwargs)
+
+
+with patch.object(u.release, 'latest', return_value=plan), patch.object(u, 'docker', local_docker):
+    stamp = u.install(plan, print)
+assert pulls == ['ppe-ci-step:2', image]
 assert (u.BACKUPS/stamp/'data/test-marker').read_text()=='before'
+assert 'ppe-ci-step:2' in (u.BACKUPS/stamp/'panel.yml').read_text()
 assert u.find_id(u.PANEL)!=first[0]['Id'] and u.health(u.PANEL)==version
 assert marker.read_text()=='before' and not u.TX.exists()
 assert u.settings()[0]['Config']['Image']==image

@@ -26,6 +26,8 @@ jobs:
           version=$(python3 -c 'from ppe import VERSION; from ppe.release import version; version(VERSION); print(VERSION)')
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then test "$GITHUB_REF_NAME" = "v$version"; fi
           python3 scripts/audio.py --check
+          python3 -c 'from scripts.package import notes; print(notes())'
+          python3 -m unittest scripts.test_updates
           python3 -m compileall -q ppe update.py scripts
           for file in static/js/*.js; do node --input-type=module --check < "$file"; done
           echo "VERSION=$version" >> "$GITHUB_ENV"
@@ -48,7 +50,14 @@ jobs:
           testdir=$(mktemp -d)
           mkdir -p "$testdir/deployment"
           python3 -c 'from scripts.package import runtime_config; import sys; print(runtime_config(sys.argv[1], sys.argv[2]))' "$REPO" "ghcr.io/$REPO:updater-$VERSION" > "$testdir/docker-compose.yml"
-          printf 'services:\n  panel:\n    image: ghcr.io/%s:%s\n' "$REPO" "$VERSION" > "$testdir/deployment/panel.yml"
+          # Two ephemeral versions for a real sequence of Compose container switches.
+          # Leave the checked-out sources and the two publication images untouched.
+          for n in 1 2; do
+            sed "s/^VERSION = .*/VERSION = '0.0.$n'/" ppe/__init__.py > "$testdir/version.py"
+            printf 'FROM ghcr.io/%s:%s\nCOPY version.py /app/ppe/__init__.py\n' "$REPO" "$VERSION" > "$testdir/Dockerfile"
+            docker build --label "org.opencontainers.image.version=0.0.$n" -t "ppe-ci-step:$n" "$testdir"
+          done
+          printf 'services:\n  panel:\n    image: ppe-ci-step:1\n' > "$testdir/deployment/panel.yml"
           printf 'PPE_ADMIN_PASSWORD=%s\nPPE_PORT=18000\n' "$(openssl rand -hex 24)" > "$testdir/.env"
           compose=(docker compose -p ppe-ci -f "$testdir/docker-compose.yml" --env-file "$testdir/.env")
           trap '"${compose[@]}" logs --tail 25; "${compose[@]}" down --remove-orphans' EXIT
@@ -73,5 +82,5 @@ jobs:
           digest=$(push_image "ghcr.io/$REPO:$VERSION")
           python3 scripts/package.py "$REPO" "$digest" "$updater"
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "ППЭ ИП $VERSION" --notes "PPE-Image: ghcr.io/$REPO@$digest" \
+            --title "ППЭ ИП $VERSION" --notes-file release-notes.txt \
             "PPE-IP-$VERSION-install.zip"

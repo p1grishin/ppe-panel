@@ -19,6 +19,29 @@
     let cfg, release, audio, waiting=false;
     const post = (action, data={}) => api(endpoint+'/'+action,{method:'POST',
         body:{repo:cfg.repo,...data}, timeout:action==='apply-audio'?1800000:60000});
+    function notes(text) {
+      if (!text) return '<p>Автор не добавил описание изменений.</p>';
+      return '<div class="up-notes">'+esc(text).replace(/^- /gm,'• ')+'</div>';
+    }
+    function preview(plan) {
+      const link = item => `<a href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">Релиз ${esc(item.target)} ↗</a>`;
+      if (!plan.newer) return 'Новых версий нет. '+link(plan);
+      const steps=plan.steps, many=steps.length>1;
+      const path=[plan.current,...steps.map(i=>i.target)].join(' → ');
+      const rows=steps.map((item,i)=>`<details class="up-step" ${steps.length<=3||i===0?'open':''}>
+        <summary>${many?'Шаг '+(i+1)+' · ':''}Версия ${esc(item.target)}</summary>
+        ${notes(item.notes)}${link(item)}</details>`).join('');
+      let action;
+      if (plan.state!=='ready') {
+        action=`<p>${esc(plan.state==='different_source'?plan.message:'Служба пока не готова. Повторите проверку через несколько секунд. Если проблема осталась, проверьте ppe-updater.')}</p>`;
+      } else if (many && !plan.sequential) {
+        action='<p>Сначала обновите ppe-updater до версии 2.1.5 или новее. Старая служба не поддерживает установку по порядку.</p>';
+      } else {
+        action=button('install',many?'Установить по порядку ('+steps.length+')':'Установить '+plan.target,true);
+      }
+      return `<strong>${esc(path)}</strong>`+rows+
+        (many?'<p>Перед каждой версией сохраняется копия данных. При ошибке установка остановится на последней рабочей версии.</p>':'')+action;
+    }
     function render() {
       const repo=cfg.repo;
       release=audio=null;
@@ -30,7 +53,10 @@
         <section><div class="up-row"><div><h2>Приложение <span class="up-version">v${esc(cfg.version)}</span></h2>
         <div class="up-service" data-state="${esc(cfg.state)}">${esc(agent)}</div>
         <p>Установка перезапустит сервер. Выберите время между экзаменами.</p></div>
-        ${button('check',titles[0],true)}</div><div id="up-app" class="up-result" role="status">${esc(cfg.message)}</div></section>
+        ${button('check',titles[0],true)}</div>
+        ${cfg.notes?`<details class="up-current"><summary>Что изменилось в ${esc(cfg.version)}</summary>${notes(cfg.notes)}
+        ${Object.entries(cfg.history||{}).map(([v,n])=>`<details class="up-older"><summary>Версия ${esc(v)}</summary>${notes(n)}</details>`).join('')}</details>`:''}
+        <div id="up-app" class="up-result" role="status">${esc(cfg.message)}</div></section>
         <section><div class="up-row"><div><h2>Аудиоинструкции</h2>
         <p>Назначенные вручную записи сохранятся. Перезапуск не нужен.</p></div>
         ${button('audio',titles[1])}</div><div id="up-audio" class="up-result" role="status"></div></section>
@@ -54,13 +80,15 @@
       waiting=true;
       controls(true);
       const start=Date.now();
+      let lastSeen=start;
       const target=find('#up-app');
       target.textContent='Ожидаем готовности сервера. При перезапуске связь ненадолго прервётся.';
-      while(root.isConnected && Date.now()-start<1800000){
+      while(root.isConnected && Date.now()-lastSeen<1800000){
         await new Promise(resolve=>setTimeout(resolve,3000));
         try {
           const next=await api(endpoint,{timeout:6000});
           if (!root.isConnected)return;
+          if (busyState(next.state))lastSeen=Date.now();
           if (next.message)target.textContent=next.message;
           if (next.version!==cfg.version && !busyState(next.state)){location.reload();return;}
           if (['done','error','closed','unavailable'].includes(next.state) || (next.state==='ready' && Date.now()-start>15000)){
@@ -80,7 +108,7 @@
       if(action==='retry'){root.remove();window.PPEUpdates(content);return;}
       const area=find(['audio','apply-audio'].includes(action)?'#up-audio':
           ['save','reset'].includes(action)?'#up-source-status':'#up-app');
-      if(action==='install'&&!confirm('Установить '+release.target+'? Сервер и подключённые панели временно потеряют связь. Продолжайте только после завершения работы.'))return;
+      if(action==='install'&&!confirm('Установить '+release.steps.map(i=>i.target).join(' → ')+'? Сервер и подключённые панели временно потеряют связь. Продолжайте только после завершения работы.'))return;
       if(action==='apply-audio'&&!confirm('Обновить назначения для предметов ('+audio.changes.length+')? Изменения получат и открытые панели.'))return;
       controls(true);
       area.classList.remove('up-fail');
@@ -93,13 +121,9 @@
           release=await post(action);
           if (release.state!==cfg.state){cfg={...cfg,state:release.state,message:release.message};
             const keep=release;render();release=keep;controls(true);}
-          const link=`<a href="${esc(release.url)}" target="_blank" rel="noopener noreferrer">v${esc(release.target)} ↗</a>`;
-          find('#up-app').innerHTML=release.newer?
-            `<strong>Доступна ${link}</strong> `+(release.state==='ready'?button('install','Установить '+release.target,true):
-            `<p>${esc(release.state==='different_source'?release.message:'Служба пока не готова. Повторите проверку через несколько секунд. Если проблема осталась, проверьте ppe-updater.')}</p>`):
-            `Новых версий нет. Последний релиз ${link}`;
+          find('#up-app').innerHTML=preview(release);
         } else if(action==='install'){
-          await post('install',{confirm:true,image:release.image,target:release.target});watch();
+          await post('install',{confirm:true,token:release.token,image:release.image,target:release.target});watch();
         } else if(action==='audio'){
           audio=await post(action);
           const changed=audio.changes;
@@ -107,7 +131,7 @@
           area.innerHTML=(changed.length?`<strong>Файлов для загрузки — ${audio.count} · ${(audio.size/1048576).toFixed(1)} МБ</strong>
             ${button('apply-audio','Скачать и назначить',true)}
             <details><summary>Новых назначений — ${changed.length-count}, замен — ${count}</summary>
-            <ul>${changed.map(i=>`<li>${esc(i.title)} · ${esc(i.key)}.mp3 · ${i.kind==='add'?'назначение':'замена'}</li>`).join('')}</ul></details>`:
+            <ul>${changed.map(i=>`<li>${esc(i.title)} · ${esc(i.name)} · ${i.kind==='add'?'назначение':'замена'}</li>`).join('')}</ul></details>`:
             'Нет новых записей для ваших предметов.')+
             (audio.skipped.length?`<p>Сохранены ручные назначения — ${audio.skipped.length}.</p>`:'');
         } else if(action==='apply-audio'){

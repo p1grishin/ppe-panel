@@ -14,7 +14,7 @@ from typing import Any
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
-from . import VERSION
+from . import VERSION, instruction_names
 from .organizations import normalize_organizations, render_organizations, organization_display
 EVENT_PRESET=json.loads((Path(__file__).resolve().parent.parent/"presets/events-defaults.json").read_text(encoding="utf-8"))
 from .catalog import BUILTIN, DEFAULT_TEMPLATE, BY_KEY, KINDS, ROLES, default_statuses, match_legacy, merge_preset, validate_preset, results_date_key
@@ -298,6 +298,7 @@ class Database:
                     self.bump(cx)
                 self.set_setting(cx,"organization_grid_2015_applied",True)
         self.scan_media()
+        instruction_names.migrate_names(self)
 
     def _legacy(self, name, default):
         path = self.data_dir / name
@@ -696,6 +697,12 @@ class Database:
                 cx.execute("INSERT INTO subjects(id,full_name,short_name,code,audio_file,profile,status_codes,exam_kind,room_role,preset_key,audio_group,default_status_codes,audio_group_label) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET full_name=excluded.full_name,short_name=excluded.short_name,code=excluded.code,audio_file=excluded.audio_file,profile=excluded.profile,status_codes=excluded.status_codes,exam_kind=excluded.exam_kind,room_role=excluded.room_role,preset_key=excluded.preset_key,audio_group=excluded.audio_group,default_status_codes=excluded.default_status_codes,audio_group_label=excluded.audio_group_label",row)
             for row in cx.execute("SELECT id FROM subjects").fetchall():
                 if row[0] not in ids: cx.execute("DELETE FROM subjects WHERE id=?",(row[0],))
+            managed = self.get_setting(cx, instruction_names.MANAGED, {})
+            if managed:
+                self.set_setting(cx, instruction_names.MANAGED, {
+                    row[0]: managed[row[0]] for row in clean
+                    if row[0] in managed and managed[row[0]][0] == row[4]
+                })
             return self.bump(cx)
 
     def save_rooms(self,items,meta=None,values=None,session_id=None,expected_revision=None):

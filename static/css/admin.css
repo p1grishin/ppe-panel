@@ -338,3 +338,10 @@ body[data-page="template-editor"] .adminMain{height:calc(100dvh - 64px);min-heig
 #updateCenter .up-service:is([data-state="ready"],[data-state="done"]){color:var(--green)}
 #updateCenter .up-service:is([data-state="pending"],[data-state="installing"]){color:var(--blue)}
 #updateCenter .up-service[data-state="error"]{color:var(--red)}
+#updateCenter .up-current{margin-top:12px;color:#375e99}
+#updateCenter .up-current summary{font-weight:550;font-size:13px}
+#updateCenter .up-step{border-top:1px solid #cfdef4;padding:10px 0 4px}
+#updateCenter .up-notes{white-space:pre-wrap;line-height:1.6;font-size:14px;color:#273b58;margin:9px 0;overflow-wrap:anywhere}
+#updateCenter .up-step a{font-size:12px}
+#updateCenter .up-result [data-up="install"]{margin:12px 0 2px}
+#updateCenter .up-older{padding:6px 12px;border-left:2px solid #dbe7f7}
