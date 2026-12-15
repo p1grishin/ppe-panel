@@ -323,18 +323,31 @@ async function refreshPresetPreview(){
 }
 function downloadJSON(value,name){const blob=new Blob([JSON.stringify(value,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 function newSession(){
- openModal('Подготовка нового дня',`<form id="newSessionForm"><div class="field-grid two">${field('Название','name','','text','placeholder="Основной день экзамена"')}${dateWidget('Дата экзамена','exam_date','','required')}<label class="check-label field-wide"><input type="checkbox" name="clone" checked>Скопировать данные и назначения текущего дня</label></div><div class="new-day-pdf"><div class="day-import-upload"><label class="file-picker"><input id="dayImportFiles" type="file" accept="application/pdf,.pdf" multiple><span>Добавить PDF</span></label><span id="dayImportFileNames" class="muted">Необязательно · добавляйте PDF по очереди</span>${btn('Проверить PDF','preview-day-import','btn btn-small','disabled')}${btn('Убрать все','remove-new-day-pdf','btn btn-quiet btn-small','hidden')}</div><p class="muted">Из PDF заполнятся дата, ППЭ, аудитории, предметы и школы. Данные текущего дня при этом не копируются.</p></div><div id="dayImportResult" aria-live="polite"></div><p id="newDayManualHint" class="muted">День будет подготовлен заранее. Чтобы переключить панели, нажмите «Сделать активным» на странице дня.</p>
+ openModal('Подготовка нового дня',`<form id="newSessionForm">
+ <div class="field-grid two">
+   ${field('Название','name','','text','placeholder="Основной день экзамена"')}
+   ${dateWidget('Дата экзамена','exam_date','','required')}
+   <div class="field-wide new-day-options">
+     <label class="check-label"><input type="checkbox" name="clone" checked>Скопировать данные и назначения текущего дня</label>
+     <label id="newDayActivation" class="check-label"><input type="checkbox" name="activate" checked>Сделать новый день активным</label>
+   </div>
+ </div>
+ <div class="new-day-pdf">
+   <div class="day-import-upload">
+     <label class="file-picker"><input id="dayImportFiles" type="file" accept="application/pdf,.pdf" multiple><span>Добавить PDF</span></label>
+     <span id="dayImportFileNames" class="muted">Необязательно · добавляйте PDF по очереди</span>
+     ${btn('Проверить PDF','preview-day-import','btn btn-small','disabled')}
+     ${btn('Убрать все','remove-new-day-pdf','btn btn-quiet btn-small','hidden')}
+   </div>
+   <p class="muted">Из PDF заполнятся дата, ППЭ, аудитории, предметы и школы. Данные текущего дня при этом не копируются.</p>
+ </div>
+ <div id="dayImportResult" aria-live="polite"></div>
  <div class="modal-actions new-day-actions">
- <label id="newDayActivation" class="check-label" hidden><input type="checkbox" name="activate" checked disabled><span>Сделать день активным<small id="newDayActivationHint"></small></span></label>
- ${btn('Отмена','close-modal')}<button type="submit" id="createDayButton" class="btn btn-primary">Создать день</button></div></form>`);
+   ${btn('Отмена','close-modal')}<button type="submit" id="createDayButton" class="btn btn-primary">Создать и активировать</button>
+ </div></form>`);
 }
 function updateNewDayActivation(form){
- const fromPdf=form.dataset.fromPdf==='true',activate=form.elements.activate;
- activate.disabled=!fromPdf;
- document.getElementById('newDayActivation').hidden=!fromPdf;
- document.getElementById('newDayManualHint').hidden=fromPdf;
- document.getElementById('newDayActivationHint').textContent=activate.checked?'Штаб и панели переключатся сразу после создания.':'Штаб и панели останутся на прежнем дне.';
- document.getElementById('createDayButton').textContent=!fromPdf?'Создать день':activate.checked?'Создать и активировать':'Создать день с данными';
+ document.getElementById('createDayButton').textContent=form.elements.activate.checked?'Создать и активировать':'Создать день';
 }
 function syncNewDayPdfControls(hasFiles){
  const form=document.getElementById('newSessionForm');if(!form)return;
@@ -671,9 +684,11 @@ document.addEventListener('submit',async event=>{
    }else if(form.id==='newSessionForm'){
      const fromPdf=form.dataset.fromPdf==='true';
      if(fromPdf&&!dayImportPreview?.new_session)throw new Error('Дождитесь проверки PDF или уберите выбранные файлы.');
-     const body=fromPdf?{name:values.get('name'),exam_date:values.get('exam_date'),token:dayImportPreview.token,decisions:dayImportDecisions(),activate:values.has('activate')}:{name:values.get('name'),exam_date:values.get('exam_date'),clone:values.has('clone')};
+     const body={name:values.get('name'),exam_date:values.get('exam_date'),activate:values.has('activate')};
+     if(fromPdf)Object.assign(body,{token:dayImportPreview.token,decisions:dayImportDecisions()});
+     else body.clone=values.has('clone');
      const result=await api(fromPdf?'/api/sessions/import/create':'/api/sessions',{method:'POST',body,timeout:60000});
-     closeModal();draft=null;A.preparedSessionId=result.id;page='rooms';document.body.dataset.page=page;history.pushState({page},'','/admin/rooms');await A.selectSession(result.id);selectNav();render();toast((fromPdf?dayImportResultMessage(result)+' ':'')+(result.activated?'Новый день активен в штабе и на панелях.':'День подготовлен. Чтобы переключить панели, нажмите «Сделать активным».'));
+     closeModal();draft=null;A.preparedSessionId=result.id;page='rooms';document.body.dataset.page=page;history.pushState({page},'','/admin/rooms');await A.selectSession(result.id);selectNav();render();toast((fromPdf?dayImportResultMessage(result)+' ':'')+(result.activated?'Новый день активен в штабе и на панелях.':'День создан без переключения панелей.'));
    }
  }catch(error){toast(error.message,'error');button.disabled=false;if(form.id==='newSessionForm'&&form.dataset.fromPdf==='true')syncNewDayPdfControls(true);}
 });

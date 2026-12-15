@@ -799,7 +799,7 @@ class Database:
         if sound and sound!="@tone" and not cx.execute("SELECT 1 FROM media WHERE category='sounds' AND name=?",(sound,)).fetchone(): raise DomainError("Звуковой файл не найден",422)
         cx.execute("INSERT INTO event_types(code,label,kind,panel_group,severity,color,sound_file,volume,enabled,show_in_table,sort_order,placement) VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(code) DO UPDATE SET label=excluded.label,panel_group=excluded.panel_group,severity=excluded.severity,color=excluded.color,sound_file=excluded.sound_file,volume=excluded.volume,enabled=excluded.enabled,show_in_table=excluded.show_in_table,sort_order=excluded.sort_order,placement=excluded.placement",(code,label,kind,group,item.get("severity","info"),item.get("color","blue"),sound,volume,int(bool(item.get("enabled",True))),int(bool(item.get("show_in_table",kind!="request"))),order,placement))
 
-    def create_session(self,name,date,clone=True):
+    def create_session(self,name,date,clone=True,*,activate=False):
         try: datetime.strptime(date,"%d.%m.%Y")
         except ValueError: raise DomainError("Укажите дату ДД.ММ.ГГГГ",422)
         with self.write() as cx:
@@ -810,8 +810,9 @@ class Database:
             values=json.loads(old["values_json"]) if clone else {}
             sid=cx.execute("INSERT INTO sessions(name,exam_date,meta_json,values_json,created_at) VALUES(?,?,?,?,?)",(name.strip() or "Экзамен "+date,date,dumps(meta),dumps(values),now())).lastrowid
             if clone: cx.execute("INSERT INTO rooms(session_id,number,subject_id,organization_ids_json,class_code,class_category,class_values_json,import_sources_json,import_details_json) SELECT ?,number,subject_id,organization_ids_json,class_code,class_category,class_values_json,import_sources_json,import_details_json FROM rooms WHERE session_id=?",(sid,old["id"]))
-            self.bump(cx)
-            return sid
+            if activate:
+                self.set_setting(cx,"active_session",sid)
+            return {"id":sid,"activated":activate,"revision":self.bump(cx)}
 
     def activate_session(self,sid):
         with self.write() as cx:

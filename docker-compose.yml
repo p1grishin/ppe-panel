@@ -1,6 +1,6 @@
 services:
   ppe-panel:
-    image: ppe-panel:2.1.0
+    image: ppe-panel:2.1.1
     build:
       context: .
       dockerfile: Dockerfile

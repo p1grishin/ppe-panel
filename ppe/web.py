@@ -479,11 +479,22 @@ def create_app(data_dir: Path | None = None):
         hub.publish({"type":"event.seen","event_id":event_id},roles={"admin"})
         return {"ok":True}
 
+    def activation_requested(payload):
+        # Older clients did not send this option. Never switch panels implicitly.
+        activate=payload.get("activate",False)
+        if not isinstance(activate,bool):
+            raise DomainError("Укажите, нужно ли сделать новый день активным.",422)
+        return activate
+
     @app.post("/api/sessions")
     async def new_session(payload:dict=Body(...),user=Depends(require_admin)):
-        sid=await run_in_threadpool(db.create_session,str(payload.get("name",""))[:120],str(payload.get("exam_date","")),bool(payload.get("clone",True)))
-        await changed(0,"sessions")
-        return {"ok":True,"id":sid}
+        activate=activation_requested(payload)
+        async with event_lock:
+            result=await run_in_threadpool(
+                db.create_session,str(payload.get("name",""))[:120],str(payload.get("exam_date","")),
+                bool(payload.get("clone",True)),activate=activate)
+            await changed(result["revision"],"session" if activate else "sessions")
+        return {"ok":True,**result}
 
     @app.post("/api/sessions/{session_id}/activate")
     async def activate_session(session_id:int,user=Depends(require_admin)):
@@ -545,9 +556,7 @@ def create_app(data_dir: Path | None = None):
         except (BadSignature,SignatureExpired): raise DomainError("Предпросмотр устарел. Загрузите PDF заново.",409)
         if preview.get("kind")!="new-session" or preview.get("username")!=user:
             raise DomainError("Этот предпросмотр не предназначен для создания нового дня",403)
-        activate=payload.get("activate",False)
-        if not isinstance(activate,bool):
-            raise DomainError("Укажите, нужно ли сделать новый день активным.",422)
+        activate=activation_requested(payload)
         async with event_lock:
             result=await run_in_threadpool(db.create_imported_session,str(payload.get("name", ""))[:120],str(payload.get("exam_date", "")),preview["packets"],payload.get("decisions",{}),preview["revision"],user,preview.get("ppe_code"),activate=activate)
             await changed(result["revision"],"session" if activate else "sessions")
