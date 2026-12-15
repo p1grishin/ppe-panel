@@ -799,7 +799,7 @@ class Database:
         if sound and sound!="@tone" and not cx.execute("SELECT 1 FROM media WHERE category='sounds' AND name=?",(sound,)).fetchone(): raise DomainError("Звуковой файл не найден",422)
         cx.execute("INSERT INTO event_types(code,label,kind,panel_group,severity,color,sound_file,volume,enabled,show_in_table,sort_order,placement) VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(code) DO UPDATE SET label=excluded.label,panel_group=excluded.panel_group,severity=excluded.severity,color=excluded.color,sound_file=excluded.sound_file,volume=excluded.volume,enabled=excluded.enabled,show_in_table=excluded.show_in_table,sort_order=excluded.sort_order,placement=excluded.placement",(code,label,kind,group,item.get("severity","info"),item.get("color","blue"),sound,volume,int(bool(item.get("enabled",True))),int(bool(item.get("show_in_table",kind!="request"))),order,placement))
 
-    def create_session(self,name,date,clone=True,*,activate=False):
+    def create_session(self,name,date,clone=False,*,activate=False):
         try: datetime.strptime(date,"%d.%m.%Y")
         except ValueError: raise DomainError("Укажите дату ДД.ММ.ГГГГ",422)
         with self.write() as cx:

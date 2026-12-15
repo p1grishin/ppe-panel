@@ -1,4 +1,9 @@
 {
   "schema": 1,
-  "files": {}
+  "files": {
+    "ege_09_written": {
+      "size": 13328717,
+      "sha256": "9c8211dde524bde29df5594fcaf3c00ac6c8fcfded5536836862b5f836a76721"
+    }
+  }
 }

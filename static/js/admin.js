@@ -328,7 +328,7 @@ function newSession(){
    ${field('Название','name','','text','placeholder="Основной день экзамена"')}
    ${dateWidget('Дата экзамена','exam_date','','required')}
    <div class="field-wide new-day-options">
-     <label class="check-label"><input type="checkbox" name="clone" checked>Скопировать данные и назначения текущего дня</label>
+     <label class="check-label"><input type="checkbox" name="clone">Скопировать данные и назначения текущего дня</label>
      <label id="newDayActivation" class="check-label"><input type="checkbox" name="activate" checked>Сделать новый день активным</label>
    </div>
  </div>

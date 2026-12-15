@@ -489,10 +489,13 @@ def create_app(data_dir: Path | None = None):
     @app.post("/api/sessions")
     async def new_session(payload:dict=Body(...),user=Depends(require_admin)):
         activate=activation_requested(payload)
+        clone=payload.get("clone",False)
+        if not isinstance(clone,bool):
+            raise DomainError("Укажите, нужно ли копировать данные текущего дня.",422)
         async with event_lock:
             result=await run_in_threadpool(
                 db.create_session,str(payload.get("name",""))[:120],str(payload.get("exam_date","")),
-                bool(payload.get("clone",True)),activate=activate)
+                clone,activate=activate)
             await changed(result["revision"],"session" if activate else "sessions")
         return {"ok":True,**result}
 
