@@ -11,7 +11,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from ppe import release
+from ppe import VERSION, release
 
 PANEL = 'ppe-panel'
 AGENT = 'ppe-updater'
@@ -85,10 +85,59 @@ def health(ident, attempts=1):
 
 
 def data_path(container, dest):
-    mounts = [m for m in container['Mounts'] if m['Destination'] == dest and m['Type'] == 'bind' and m['RW']]
-    if len(mounts) != 1 or not mounts[0]['Source']:
+    mounts = [m for m in container['Mounts'] if m['Destination'] == dest and m['Type'] == 'bind' and m['RW'] is True]
+    if len(mounts) != 1 or not isinstance(mounts[0]['Source'], str) or not mounts[0]['Source']:
         raise Failure('Ожидалась стандартная папка данных ППЭ.')
     return mounts[0]['Source']
+
+
+def same_source(left, right):
+    """Match a Windows drive path with its Docker Desktop VM spelling only."""
+    if not left or not right:
+        return False
+    if left == right:
+        return True
+    # No case folding for directory names, no realpath in the updater's
+    # filesystem, no matching by suffix or by the name of the data folder.
+    for host, vm in ((left, right), (right, left)):
+        win = re.fullmatch(r'([A-Za-z]):[\\/](.+)', host)
+        linux = re.fullmatch(r'/run/desktop/mnt/host/([a-z])/(.+)', vm)
+        if not win or not linux:
+            continue
+        parts = win[2].replace('\\', '/').split('/')
+        if any(part in ('', '.', '..') or ':' in part for part in parts):
+            return False
+        return win[1].lower() == linux[1] and parts == linux[2].split('/')
+    return False
+
+
+def check_inherited_mount(old, new):
+    if len(new['Mounts']) != 1 or not same_source(
+            data_path(old, '/app/data'), data_path(new, '/app/data')):
+        raise Failure('Новый контейнер не получил исходную папку данных.')
+
+
+def check_before_stop(old, image):
+    """Try the actual image and inherited bind before touching the running service."""
+    probe = docker('create', '--pull', 'never', '--network', 'none',
+                   '--name', 'ppe-check-' + secrets.token_hex(8),
+                   '--volumes-from', old['Id'] + ':rw', image)
+    try:
+        check_inherited_mount(old, inspect(probe))
+    finally:
+        docker('rm', probe)
+
+
+def failure_reason(exc):
+    # Only Failure messages are written by us. Raw Docker errors, command
+    # lines, host paths and subprocess environments may contain secrets.
+    if isinstance(exc, Failure):
+        return str(exc)
+    if isinstance(exc, subprocess.TimeoutExpired):
+        return 'Превышено время ожидания Docker.'
+    if isinstance(exc, OSError) and exc.errno is not None:
+        return f'{type(exc).__name__} (errno={exc.errno})'
+    return type(exc).__name__
 
 
 def settings():
@@ -99,7 +148,7 @@ def settings():
     project = own.get(PROJ)
     if (not project or labels.get(PROJ) != project or own.get(SERVICE) != AGENT
             or labels.get(SERVICE) != PANEL or len(old['Mounts']) != 1
-            or data_path(old, '/app/data') != data_path(agent, '/data')):
+            or not same_source(data_path(old, '/app/data'), data_path(agent, '/data'))):
         raise Failure('Сервисы должны принадлежать одному проекту Compose и использовать общую папку data.')
     if not (DATA / 'ppe.sqlite3').is_file() or not SPEC.is_file() or SPEC.is_symlink():
         raise Failure('Проверьте файлы data/ppe.sqlite3 и deployment/panel.yml.')
@@ -152,9 +201,7 @@ def create_panel(config, image, stamp):
             args.extend(['--env',key])
     ident = docker(*args,image,env=env)
     new = inspect(ident)
-    if len(new['Mounts']) != 1 or data_path(new,'/app/data') != data_path(old,'/app/data'):
-        raise Failure('Новый контейнер не получил исходную папку данных.')
-    docker('start',ident)
+    check_inherited_mount(old, new)
     return ident
 
 
@@ -230,6 +277,8 @@ def deploy(config, old_version, target, image, report):
     size = sum(p.stat().st_size for p in DATA.rglob('*') if p.is_file())
     if shutil.disk_usage(BACKUPS).free < size * 3 + 134217728:
         raise Failure('Мало места для создания копии и восстановления.')
+    report('installing','Проверяем подключение папки данных до остановки панели…')
+    check_before_stop(old, image)
     backup.mkdir(mode=0o700)
     shutil.copyfile(SPEC,backup/'panel.yml')
     tx = dict(stamp=stamp,id=ident,version=old_version,target=target)
@@ -239,21 +288,33 @@ def deploy(config, old_version, target, image, report):
 
     report('installing','Сохраняем резервную копию и переключаем панель…')
     phase('stopping')
+    step = 'остановка панели'
     try:
         docker('stop','-t','20',ident)
+        step = 'резервное копирование'
         shutil.copytree(DATA,backup/'data',symlinks=True,ignore=shutil.ignore_patterns('.maintenance'))
         if not (backup/'data/ppe.sqlite3').is_file():
             raise Failure('Не удалось сохранить базу.')
+        step = 'переименование старого контейнера'
         docker('rename',ident,'ppe-old-'+stamp)
-        phase('replacing')
+        step = 'создание контейнера и проверка папки данных'
         new_id = create_panel(config,image,stamp)
+        # Only from this point can the new panel modify the database.
+        # A failed create/mount check does not require rewriting user data.
+        step = 'запуск новой панели'
+        phase('replacing')
+        docker('start',new_id)
+        step = 'проверка версии и базы'
         if health(new_id,35) != target:
             raise Failure('Версия запущенного приложения отличается от релиза.')
+        step = 'сохранение конфигурации Compose'
         atomic(SPEC, f'services:\n  panel:\n    image: {image}\n')
         phase('committed')
     except Exception as exc:
+        detail = f'Этап «{step}». {failure_reason(exc)}'
+        print(detail, flush=True)
         recover()
-        raise Failure('Обновление отменено. Восстановлена версия '+old_version+'.') from exc
+        raise Failure(f'Обновление отменено. Восстановлена версия {old_version}. {detail}') from exc
     docker('rm',ident)
     TX.unlink()
     return stamp
@@ -319,7 +380,7 @@ def serve():
         except (Failure,OSError,subprocess.SubprocessError) as e:
             report('unavailable',str(e) if isinstance(e,Failure) else 'Нет доступа к Docker.')
             time.sleep(8)
-    print('Готов к обновлению', REPO, flush=True)
+    print('Готов к обновлению', REPO, f'(ppe-updater {VERSION})', flush=True)
     beat=0
     while True:
         if time.monotonic()>=beat:
@@ -339,7 +400,8 @@ def serve():
                 raise
             last=str(exc) if isinstance(exc,(Failure,release.UpdateError)) else 'Не удалось выполнить обновление. Проверьте журнал ppe-updater.'
             report('error',last)
-            print('Сбой:',type(exc).__name__,flush=True)
+            if not isinstance(exc, (Failure, release.UpdateError)):
+                print('Сбой:', failure_reason(exc), flush=True)
         nonce=secrets.token_hex(24)
         time.sleep(12)
         beat=0

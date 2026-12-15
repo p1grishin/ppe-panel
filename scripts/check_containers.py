@@ -5,6 +5,29 @@ import json
 
 import update as u
 
+# Compose on Windows and --volumes-from in the Linux VM report the
+# same directory in two different forms. Check both directions.
+host = r'C:\Users\test\Downloads\PPE-IP-2.1.0-install\data'
+vm = '/run/desktop/mnt/host/c/Users/test/Downloads/PPE-IP-2.1.0-install/data'
+assert u.same_source(host, vm) and u.same_source(vm, host)
+assert u.same_source('d:/ППЭ 1/data', '/run/desktop/mnt/host/d/ППЭ 1/data')
+assert u.same_source('/srv/ppe/data', '/srv/ppe/data')
+assert not u.same_source('/srv/PPE/data', '/srv/ppe/data')
+for other in (vm.replace('/c/', '/d/'), vm + '-other', vm.replace('test/', 'other/'),
+              vm.replace('test/', '../test/'), vm.replace('/run/desktop/mnt/host/', '/mnt/')):
+    assert not u.same_source(host, other)
+mount = dict(Destination='/app/data', Source=host, Type='bind', RW=True)
+original_mount = {'Mounts': [mount]}
+u.check_inherited_mount(original_mount, {'Mounts': [dict(mount, Source=vm)]})
+for mounts in ([], [mount, mount], [dict(mount, Type='volume')], [dict(mount, RW=False)],
+               [dict(mount, Source=vm + '2')], [dict(mount, Destination='/other')]):
+    try:
+        u.check_inherited_mount(original_mount, {'Mounts': mounts})
+    except u.Failure:
+        continue
+    raise AssertionError('Unsafe mount was accepted')
+print('Docker Desktop path checks OK', flush=True)
+
 image, version = sys.argv[1:]
 for _ in range(50):
     if u.STATUS.exists() and json.loads(u.STATUS.read_text())['state']=='ready':
