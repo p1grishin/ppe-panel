@@ -33,11 +33,16 @@ class Failure(RuntimeError):
 
 
 def atomic(path, value):
-    with tempfile.NamedTemporaryFile('w', dir=path.parent, encoding='utf8', delete=False) as tmp:
-        tmp.write(value)
-        tmp.flush()
-        os.fsync(tmp.fileno())
+    tmp = tempfile.NamedTemporaryFile('w', dir=path.parent, encoding='utf8', delete=False)
     try:
+        with tmp:
+            tmp.write(value)
+            tmp.flush()
+            # Compose reads the image reference as the host user. Keep all
+            # maintenance and transaction files private (mkstemp default).
+            if path == SPEC:
+                os.fchmod(tmp.fileno(), 0o644)
+            os.fsync(tmp.fileno())
         os.replace(tmp.name, path)
     finally:
         Path(tmp.name).unlink(missing_ok=True)
