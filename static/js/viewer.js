@@ -441,8 +441,6 @@ function formatRusDate(value) {
 }
 
 function renderMetaToLeft(meta) {
-  const orgCard = document.getElementById('orgCard');
-  if (orgCard) orgCard.hidden = meta?.organization_in_grid === true;
   const orgEl = document.getElementById('orgText');
   if (orgEl) orgEl.textContent = String(meta?.org_text ?? '');
 

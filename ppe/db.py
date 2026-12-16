@@ -19,6 +19,20 @@ from .organizations import normalize_organizations, render_organizations, organi
 EVENT_PRESET=json.loads((Path(__file__).resolve().parent.parent/"presets/events-defaults.json").read_text(encoding="utf-8"))
 from .catalog import BUILTIN, DEFAULT_TEMPLATE, BY_KEY, KINDS, ROLES, default_statuses, match_legacy, merge_preset, validate_preset, results_date_key
 
+ROOM_UPSERT = """
+    INSERT INTO rooms(session_id,number,subject_id,organization_ids_json,class_code,
+                      class_category,class_values_json,import_sources_json,import_details_json)
+    VALUES(?,?,?,?,?,?,?,?,?)
+    ON CONFLICT(session_id,number) DO UPDATE SET
+        subject_id=excluded.subject_id,
+        organization_ids_json=excluded.organization_ids_json,
+        class_code=excluded.class_code,
+        class_category=excluded.class_category,
+        class_values_json=excluded.class_values_json,
+        import_sources_json=excluded.import_sources_json,
+        import_details_json=excluded.import_details_json
+"""
+
 MOSCOW = ZoneInfo("Europe/Moscow")
 UI_DEFAULTS = {"side-title":"40px", "org-body":"26px", "date-body":"32px", "clock-font":"140px", "gap":"16px", "left-w":"600px", "bottom-h":"160px", "side-pad-pen":"6px", "side-pad-eraser":"18px"}
 LEGACY_FILES = ["data.json", "template.json", "subjects.json", "room_subjects.json", "ui_config.json", "stats.json", "requests.json", "status_events.json"]
@@ -149,6 +163,19 @@ class Database:
             CREATE INDEX IF NOT EXISTS events_session ON events(session_id,id);
             CREATE TABLE IF NOT EXISTS requests(id TEXT PRIMARY KEY,event_id INTEGER UNIQUE NOT NULL REFERENCES events(id),state TEXT NOT NULL CHECK(state IN ('new','in_progress','done','cancelled')),updated_at TEXT NOT NULL,actor TEXT NOT NULL DEFAULT '',accepted_at TEXT,done_at TEXT,revision INTEGER NOT NULL DEFAULT 1);
             CREATE TABLE IF NOT EXISTS room_status(session_id INTEGER NOT NULL REFERENCES sessions(id),room TEXT NOT NULL,type_code TEXT NOT NULL REFERENCES event_types(code),event_id INTEGER NOT NULL REFERENCES events(id),PRIMARY KEY(session_id,room,type_code));
+            CREATE TABLE IF NOT EXISTS hq_marks(
+                session_id INTEGER NOT NULL,
+                room TEXT NOT NULL,
+                type_code TEXT NOT NULL REFERENCES event_types(code),
+                PRIMARY KEY(session_id,room,type_code),
+                FOREIGN KEY(session_id,room) REFERENCES rooms(session_id,number)
+                    ON DELETE CASCADE ON UPDATE CASCADE
+            );
+            CREATE TRIGGER IF NOT EXISTS reset_hq_marks_on_subject_change
+            AFTER UPDATE OF subject_id ON rooms WHEN OLD.subject_id IS NOT NEW.subject_id
+            BEGIN
+                DELETE FROM hq_marks WHERE session_id=NEW.session_id AND room=NEW.number;
+            END;
             CREATE TABLE IF NOT EXISTS receipts(message_id TEXT PRIMARY KEY,session_id INTEGER NOT NULL,room TEXT NOT NULL,type_code TEXT NOT NULL,response_json TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY AUTOINCREMENT,request_id TEXT,action TEXT NOT NULL,actor TEXT NOT NULL,at TEXT NOT NULL,detail TEXT NOT NULL DEFAULT '{}');
             CREATE TABLE IF NOT EXISTS media(category TEXT NOT NULL,name TEXT NOT NULL,sha256 TEXT NOT NULL,size INTEGER NOT NULL,mime TEXT NOT NULL,PRIMARY KEY(category,name));
@@ -468,6 +495,10 @@ class Database:
             session=dict(session)
             session["meta"]=json.loads(session.pop("meta_json"));session["values"]=json.loads(session.pop("values_json"))
             active_ppe_code,header_ppe_code=self.ppe_codes(cx,session["meta"])
+            marks = {}
+            for number, code in cx.execute("SELECT room,type_code FROM hq_marks WHERE session_id=?", (sid,)):
+                marks.setdefault(number, []).append(code)
+            mark_seq = self.get_setting(cx, "hq_mark_seq", 0)
             rooms=[]
             for r in cx.execute("SELECT r.number,r.subject_id,s.full_name,s.short_name,s.code,s.audio_file,s.profile,s.status_codes,s.exam_kind,s.room_role,s.preset_key,s.audio_group,s.default_status_codes,r.organization_ids_json,r.class_code,r.class_category,r.class_values_json,r.import_sources_json,r.import_details_json,EXISTS(SELECT 1 FROM events e WHERE e.session_id=r.session_id AND e.room=r.number) AS has_history FROM rooms r LEFT JOIN subjects s ON s.id=r.subject_id WHERE r.session_id=?",(sid,)):
                 item=dict(r)
@@ -478,6 +509,8 @@ class Database:
                 item["has_history"]=bool(item["has_history"])
                 item["organization_ids"]=json.loads(selected) if selected is not None else [o["id"] for o in session["meta"].get("organizations",[])]
                 item["allowed_codes"]=self.allowed_codes(cx,r)
+                item["hq_marks"] = marks.get(item["number"], [])
+                item["hq_mark_seq"] = mark_seq
                 item["statuses"]={r["type_code"]:dict(r) for r in cx.execute("SELECT e.id,e.type_code,e.label,e.occurred_at FROM room_status st JOIN events e ON e.id=st.event_id WHERE st.session_id=? AND st.room=?",(sid,item["number"]))}
                 rooms.append(item)
             rooms.sort(key=lambda r:room_key(r["number"]))
@@ -570,6 +603,36 @@ class Database:
         audio=next((m for m in snapshot["media"] if m["category"]=="instructions" and m["name"]==subject["audio_file"]),None)
         return {"ok":True,"assigned":True,"room":room,"session_id":snapshot["session"]["id"],"board_epoch":snapshot["session"]["board_epoch"],"revision":snapshot["revision"],"meta":{**meta,**organization,"room_number":visible_room,"subject_code":subject["code"],"subject_short_name":subject["short_name"],"subject_full_name":subject["full_name"],"active_audio":subject["audio_file"]},"values":snapshot["session"]["values"],"system_values":system,"template":snapshot["template"],"ui":snapshot["ui"],"event_types":definitions,"notifications":snapshot["notifications"],"audio":audio,"statuses":assigned["statuses"],"requests":[r for r in snapshot["requests"] if r["room"]==room and r["state"] in {"new","in_progress"}],"server_time":now()}
 
+    def set_hq_mark(self, sid, room, code, checked, expected_revision):
+        """A desk check is never a submitted event. Write the requested state, not a toggle."""
+        if (type(sid) is not int or type(checked) is not bool or type(expected_revision) is not int
+                or not isinstance(room, str) or not isinstance(code, str)):
+            raise DomainError("Некорректная отметка.", 422)
+        with self.write() as cx:
+            if sid != self.active_id(cx):
+                raise DomainError("Активный день изменился.", 409)
+            self.check_revision(cx, expected_revision)
+            subject = cx.execute("""SELECT s.*,s.id AS subject_id FROM rooms r
+                                    JOIN subjects s ON s.id=r.subject_id
+                                    WHERE r.session_id=? AND r.number=?""", (sid,room)).fetchone()
+            visible = cx.execute("""SELECT 1 FROM event_types WHERE code=? AND show_in_table=1
+                                    AND kind IN ('status','service')""", (code,)).fetchone()
+            if not visible or code not in self.allowed_codes(cx,subject):
+                raise DomainError("Эта отметка для аудитории недоступна.", 422)
+            key = (sid,room,code)
+            if cx.execute("SELECT 1 FROM room_status WHERE session_id=? AND room=? AND type_code=?",key).fetchone():
+                raise DomainError("Статус уже передан из аудитории.", 409)
+            if checked:
+                cx.execute("INSERT OR IGNORE INTO hq_marks(session_id,room,type_code) VALUES(?,?,?)",key)
+            else:
+                cx.execute("DELETE FROM hq_marks WHERE session_id=? AND room=? AND type_code=?",key)
+            # Independent of the configuration revision so open preparation forms stay valid.
+            seq = self.get_setting(cx, "hq_mark_seq", 0) + 1
+            self.set_setting(cx, "hq_mark_seq", seq)
+            marks = [r[0] for r in cx.execute("SELECT type_code FROM hq_marks WHERE session_id=? AND room=?",
+                                             (sid,room))]
+            return dict(session_id=sid, room=room, revision=expected_revision, marks=marks, seq=seq)
+
     def submit(self,room,code,message_id,session_id,repeat_notice=False):
         if not re.fullmatch(r"[A-Za-z0-9_-]{12,120}",message_id or ""):
             raise DomainError("Некорректный идентификатор отправки",422)
@@ -607,6 +670,8 @@ class Database:
                     cx.execute("INSERT INTO requests(id,event_id,state,updated_at) VALUES(?,?,'new',?)",(uuid.uuid4().hex,eid,stamp))
                 elif not repeated:
                     cx.execute("INSERT INTO room_status VALUES(?,?,?,?)",(active,room,code,eid))
+                    cx.execute("DELETE FROM hq_marks WHERE session_id=? AND room=? AND type_code=?",
+                               (active,room,code))
             event=dict(cx.execute("SELECT * FROM events WHERE id=?",(eid,)).fetchone())
             req=cx.execute("SELECT r.*,e.room,e.type_code,e.label,e.severity,e.color,e.occurred_at,e.session_id FROM requests r JOIN events e ON e.id=r.event_id WHERE r.event_id=?",(original_id if repeated else eid,)).fetchone()
             response={"ok":True,"accepted":True,"duplicate":duplicate,"repeated":repeated,"event":event,"request":dict(req) if req else None,"message":"Оповещение повторено" if repeated else "Заявка уже отправлена" if duplicate and req else "Статус уже передан" if duplicate else "Заявка отправлена" if req else "Статус передан"}
@@ -761,8 +826,9 @@ class Database:
                 if details.get("school_review") and items[index].get("schools_checked") is True and selected:
                     details["school_review"]=False
                 rows.append((sid,room,subject,dumps(list(dict.fromkeys(selected))),class_code,old.get("class_category",""),old.get("class_values_json","[]"),old.get("import_sources_json","[]"),dumps(details)))
-            cx.execute("DELETE FROM rooms WHERE session_id=?",(sid,))
-            cx.executemany("INSERT INTO rooms(session_id,number,subject_id,organization_ids_json,class_code,class_category,class_values_json,import_sources_json,import_details_json) VALUES(?,?,?,?,?,?,?,?,?)",rows)
+            cx.executemany("DELETE FROM rooms WHERE session_id=? AND number=?",
+                           [(sid, number) for number in previous_rows.keys() - seen])
+            cx.executemany(ROOM_UPSERT,rows)
             new_values=values if values is not None else json.loads(current["values_json"])
             cx.execute("UPDATE sessions SET meta_json=?,values_json=?,exam_date=? WHERE id=?",(dumps(new_meta),dumps(new_values),new_meta.get("exam_date",current["exam_date"]),sid))
             return self.bump(cx)
@@ -837,7 +903,7 @@ class Database:
         cx.execute("INSERT OR IGNORE INTO room_registry(number) VALUES(?)",(row["room"],))
         if row["existing_number"] and row["existing_number"]!=row["room"]:
             cx.execute("DELETE FROM rooms WHERE session_id=? AND number=?",(sid,row["existing_number"]))
-        cx.execute("INSERT INTO rooms(session_id,number,subject_id,organization_ids_json,class_code,class_category,class_values_json,import_sources_json,import_details_json) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(session_id,number) DO UPDATE SET subject_id=excluded.subject_id,organization_ids_json=excluded.organization_ids_json,class_code=excluded.class_code,class_category=excluded.class_category,class_values_json=excluded.class_values_json,import_sources_json=excluded.import_sources_json,import_details_json=excluded.import_details_json",
+        cx.execute(ROOM_UPSERT,
                    (sid,row["room"],row["subject_id"],dumps(row["organization_ids"]),row["class_code"],row["class_category"],dumps(row["class_values"]),dumps(row["import_sources"]),dumps(row["import_details"])))
         for key in row["draft_keys"]:
             cx.execute("DELETE FROM import_drafts WHERE session_id=? AND draft_key=?",(sid,key))

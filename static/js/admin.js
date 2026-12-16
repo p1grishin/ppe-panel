@@ -72,7 +72,8 @@ function presenceCell(room){
 function metrics(){
  const rooms=A.data.rooms;
  const online=rooms.filter(r=>{const p=A.data.presence?.[r.number];return p&&Date.now()-new Date(p.last_seen).getTime()<45000;}).length;
- const list=[['Аудитории',rooms.length,'#6287d7'],['На связи',online,'#3cae87'],['Новых обращений',A.data.requests.filter(r=>r.state==='new').length,'#d4a04d'],['Завершили экзамен',rooms.filter(r=>r.statuses.exam_finished).length,'#8d76c7']];
+ const list=[['Аудитории',rooms.length,'#6287d7'],['На связи',online,'#3cae87'],['Новых обращений',A.data.requests.filter(r=>r.state==='new').length,'#d4a04d'],['Завершили экзамен',rooms.filter(r=>r.statuses.exam_finished||
+     ((A.data.table_columns||[]).includes('exam_finished')&&r.allowed_codes.includes('exam_finished')&&r.hq_marks?.includes('exam_finished'))).length,'#8d76c7']];
  return `<div class="metric-grid">${list.map(([label,value,accent])=>`<div class="metric-card" style="--accent:${accent}"><div class="metric-label">${label}</div><div class="metric-value">${value}</div></div>`).join('')}</div>`;
 }
 function requestTable(){
@@ -80,12 +81,46 @@ function requestTable(){
  if(!items.length)return empty(filters.requestState==='new'?'Новых обращений нет':'Записей нет','Сообщения появятся автоматически.');
  return `<div class="request-cards">${items.map(r=>`<article class="request-card ${r.severity==='critical'?'is-critical':''}"><div class="request-card-head"><strong>Аудитория ${esc(r.room)}</strong>${requestBadge(r.state)}</div><div class="request-label">${esc(r.label)}</div><div class="request-time" title="${esc(dateTime(r.occurred_at))}">${time(r.occurred_at,true)} <span data-age="${esc(r.occurred_at)}" data-active="${r.state==='new'}"></span></div><div class="actions">${r.state==='new'?btn('✓ Выполнено','request-state','btn btn-success',`data-id="${r.id}" data-state="done" data-revision="${r.revision}"`)+btn('Отменить','request-state','btn btn-quiet btn-small',`data-id="${r.id}" data-state="cancelled" data-revision="${r.revision}"`):btn('Вернуть','request-state','btn btn-small',`data-id="${r.id}" data-state="new" data-revision="${r.revision}"`)}${btn('История','request-audit','btn btn-quiet btn-small',`data-id="${r.id}"`)}</div></article>`).join('')}</div>`;
 }
+function statusCell(room,definition,archive){
+ const code=definition.code, recorded=room.statuses[code];
+ if(recorded)return `<span class="state-value" title="${esc(dateTime(recorded.occurred_at))}">✓ ${time(recorded.occurred_at)}</span>`;
+ if(!room.allowed_codes.includes(code))return '<span class="state-na" title="Статус для этой аудитории не требуется">Нет</span>';
+ if(archive||definition.kind==='request'||A.data.session.id!==A.data.active_session_id)return '<span class="state-empty">—</span>';
+ const checked=room.hq_marks?.includes(code);
+ return `<button type="button" class="hq-mark" data-room="${esc(room.number)}" data-code="${esc(code)}"
+    aria-label="Аудитория ${esc(room.number)}, ${esc(definition.label)}" aria-pressed="${checked}">${checked?'✓':'—'}</button>`;
+}
+window.addEventListener('ppe:hq-mark',({detail:room})=>{
+ if(page!=='dashboard')return;
+ const row=document.querySelector('#roomsTable [data-presence-room="'+CSS.escape(room.number)+'"]')?.parentElement;
+ if(!row)return;
+ for(const button of row.querySelectorAll('.hq-mark')){
+   const checked=room.hq_marks?.includes(button.dataset.code);
+   button.setAttribute('aria-pressed',String(checked));
+   button.textContent=checked?'✓':'—';
+ }
+ document.getElementById('metrics').innerHTML=metrics();
+});
+content.addEventListener('click',async event=>{
+ const button=event.target.closest('#roomsTable .hq-mark');
+ if(!button||button.disabled||page!=='dashboard')return;
+ const body={session_id:A.data.session.id,revision:A.data.revision,room:button.dataset.room,
+             code:button.dataset.code,checked:button.getAttribute('aria-pressed')!=='true'};
+ button.disabled=true;
+ try{
+   const result=await api('/api/admin/hq-mark',{method:'POST',body});
+   A.applyHQMark(result.item);
+ }catch(error){
+   if(error.status!==409)toast(error.message,'error');
+   await A.refresh().catch(()=>{});
+ }finally{button.disabled=false;}
+});
 function roomsTable(archive=false){
  const rooms=A.data.rooms;
  const columns=A.data.event_types.filter(d=>d.show_in_table&&((A.data.table_columns||[]).includes(d.code)||A.data.rooms.some(r=>r.statuses[d.code])));
  const short={print_started:'Печать: начало',print_finished:'Печать: конец',exam_started:'Экзамен начат',exam_finished:'Экзамен завершён',listening_finished:'Аудирование',materials_exported:'Экспорт'};
  if(!rooms.length)return empty('Аудитории не найдены','Добавьте назначения в подготовке экзамена.');
- return `<div class="table-wrap"><table class="table hq-room-table"><thead><tr><th>Аудитория / предмет</th>${archive?'':'<th>Панель / инструкция</th>'}${columns.map(d=>`<th title="${esc(d.label)}">${esc(short[d.code]||d.label)}</th>`).join('')}${archive?'':'<th></th>'}</tr></thead><tbody>${rooms.map(r=>`<tr><td class="room-cell"><span class="room-primary"><span class="room-number">${esc(r.number)}</span><span class="room-subject" title="${esc(r.full_name||'Предмет не назначен')}">${esc((r.short_name||r.full_name||'—')+(r.room_role==='preparation'?' · подг.':r.room_role==='conduct'?' · пров.':''))}</span></span></td>${archive?'':`<td data-presence-room="${esc(r.number)}">${presenceCell(r)}</td>`}${columns.map(d=>`<td class="state-cell">${r.statuses[d.code]?`<span class="state-value" title="${esc(dateTime(r.statuses[d.code].occurred_at))}">✓ ${time(r.statuses[d.code].occurred_at)}</span>`:r.allowed_codes.includes(d.code)?'<span class="state-empty">—</span>':'<span class="state-na" title="Статус для этой аудитории не требуется">Нет</span>'}</td>`).join('')}${archive?'':`<td><a class="board-open" href="/?room=${encodeURIComponent(r.number)}" target="_blank" rel="noopener" title="Открыть панель аудитории ${esc(r.number)}" aria-label="Открыть панель ${esc(r.number)}">↗</a></td>`}</tr>`).join('')}</tbody></table></div>`;
+ return `<div class="table-wrap"><table class="table hq-room-table"><thead><tr><th>Аудитория / предмет</th>${archive?'':'<th>Панель / инструкция</th>'}${columns.map(d=>`<th title="${esc(d.label)}">${esc(short[d.code]||d.label)}</th>`).join('')}${archive?'':'<th></th>'}</tr></thead><tbody>${rooms.map(r=>`<tr><td class="room-cell"><span class="room-primary"><span class="room-number">${esc(r.number)}</span><span class="room-subject" title="${esc(r.full_name||'Предмет не назначен')}">${esc((r.short_name||r.full_name||'—')+(r.room_role==='preparation'?' · подг.':r.room_role==='conduct'?' · пров.':''))}</span></span></td>${archive?'':`<td data-presence-room="${esc(r.number)}">${presenceCell(r)}</td>`}${columns.map(d=>`<td class="state-cell">${statusCell(r,d,archive)}</td>`).join('')}${archive?'':`<td><a class="board-open" href="/?room=${encodeURIComponent(r.number)}" target="_blank" rel="noopener" title="Открыть панель аудитории ${esc(r.number)}" aria-label="Открыть панель ${esc(r.number)}">↗</a></td>`}</tr>`).join('')}</tbody></table></div>`;
 }
 let roomObserver;
 function fitRoomRows(){
@@ -109,8 +144,11 @@ function updateDashboard(){
  if(selector)selector.innerHTML=opts(A.data.sessions.map(s=>[s.id,s.name+(s.id===A.data.active_session_id?' · текущий':'')]),A.data.session.id);
  document.getElementById('metrics').innerHTML=metrics();
  document.getElementById('requestsTable').innerHTML=requestTable();
- document.getElementById('roomsTable').innerHTML=roomsTable();
+ const host=document.getElementById('roomsTable'),prev=host.querySelector('.table-wrap');
+ const left=prev?.scrollLeft||0,top=prev?.scrollTop||0;
+ host.innerHTML=roomsTable();
  updateAges();fitRoomRows();
+ host.querySelector('.table-wrap')?.scrollTo(left,top);
 }
 function updatePresence(){
  if(!A.data||page!=='dashboard')return;

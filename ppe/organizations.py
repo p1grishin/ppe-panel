@@ -55,5 +55,5 @@ def organization_display(rows,selected,template,*,needs_review=False):
     in_grid=bool(not needs_review and usable and re.fullmatch(r"[0-9]{6}",code)
                  and keys=={row["id"] for row in chosen})
     return {"organization_code":code if in_grid else "",
-            "org_text":"" if in_grid else render_organizations(rows,selected),
+            "org_text":render_organizations(rows,selected),
             "organization_in_grid":in_grid}

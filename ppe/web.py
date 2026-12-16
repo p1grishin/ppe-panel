@@ -452,6 +452,14 @@ def create_app(data_dir: Path | None = None):
         await changed(revision,"notifications")
         return {"ok":True,"revision":revision}
 
+    @app.post("/api/admin/hq-mark")
+    async def hq_mark(payload:dict=Body(...),user=Depends(require_admin)):
+        async with event_lock:
+            item = await run_in_threadpool(db.set_hq_mark, payload.get("session_id"), payload.get("room"),
+                                           payload.get("code"), payload.get("checked"), payload.get("revision"))
+            hub.publish({"type":"hq.mark","item":item},roles={"admin"})
+        return {"ok":True,"item":item}
+
     @app.post("/api/requests/update")
     async def update_request(payload:dict=Body(...),user=Depends(require_admin)):
         item=await run_in_threadpool(db.update_request,str(payload.get("id","")),str(payload.get("state","")),user,payload.get("revision"))

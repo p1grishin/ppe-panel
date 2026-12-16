@@ -71,6 +71,16 @@
  };
  A.setDirty=value=>{A.dirty=value;window.dispatchEvent(new CustomEvent('ppe:dirty',{detail:value}));};
  A.selectSession=async id=>{A.selectedSession=Number(id)||null;await A.refresh(true);};
+ A.applyHQMark=item=>{
+   for(const data of new Set([A.data,A.liveData])){
+     if(!data||data.session.id!==item.session_id||data.revision!==item.revision)continue;
+     const room=data.rooms.find(r=>r.number===item.room);
+     if(!room||room.hq_mark_seq>=item.seq)continue;
+     room.hq_mark_seq=item.seq;
+     room.hq_marks=item.marks.filter(code=>!room.statuses[code]);
+     if(data===A.data)window.dispatchEvent(new CustomEvent('ppe:hq-mark',{detail:room}));
+   }
+ };
  function applyEvent(event,request){
    if(!A.data||known.has(event.id))return;
    known.add(event.id);A.cursor=Math.max(A.cursor,event.id);
@@ -79,7 +89,10 @@
    for(const data of targets){
      data.events=[event,...data.events.filter(e=>e.id!==event.id)].slice(0,200);
      if(request){const current=data.requests.find(r=>r.id===request.id);if(!current||current.revision<=request.revision)data.requests=[request,...data.requests.filter(r=>r.id!==request.id)];}
-     else{const room=data.rooms.find(r=>r.number===event.room);if(room&&!event.repeat_of&&event.action!=='cancelled')room.statuses[event.type_code]=event;}
+     else{const room=data.rooms.find(r=>r.number===event.room);if(room&&!event.repeat_of&&event.action!=='cancelled'){
+       room.statuses[event.type_code]=event;
+       room.hq_marks=(room.hq_marks||[]).filter(code=>code!==event.type_code);
+     }}
    }
    if(event.session_id===A.data.active_session_id){
      if(event.action==='cancelled'){if(request)cards.delete(request.event_id);cards.set(event.id,{...event,request:null});}
@@ -145,6 +158,7 @@
          if(!request||request.state==='new')playEvent(event);
        }
      }else if(message.type==='event')applyEvent(message.event,message.request);
+     else if(message.type==='hq.mark')A.applyHQMark(message.item);
      else if(message.type==='request.updated')applyRequest(message.request);
      else if(message.type==='event.seen'){cards.delete(message.event_id);clearTimeout(expires.get(message.event_id));expires.delete(message.event_id);renderCards();}
      else if(message.type==='presence'||message.type==='pong'){if(A.data){A.data.presence=message.presence||A.data.presence;window.dispatchEvent(new CustomEvent('ppe:presence'));}}

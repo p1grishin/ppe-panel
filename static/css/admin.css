@@ -345,3 +345,11 @@ body[data-page="template-editor"] .adminMain{height:calc(100dvh - 64px);min-heig
 #updateCenter .up-step a{font-size:12px}
 #updateCenter .up-result [data-up="install"]{margin:12px 0 2px}
 #updateCenter .up-older{padding:6px 12px;border-left:2px solid #dbe7f7}
+
+/* Make the entire available dashboard cell clickable without changing row height. */
+#roomsTable .state-cell{position:relative}
+#roomsTable .hq-mark{display:block;border:0;padding:1px 5px;border-radius:4px;min-width:25px;background:transparent;color:#8495b0;font:inherit;line-height:1.15;cursor:pointer}
+#roomsTable .hq-mark::after{content:"";position:absolute;inset:0}
+#roomsTable .hq-mark[aria-pressed="true"]{background:#e6f6ee;color:#18734b;font-weight:700}
+#roomsTable .hq-mark:hover,#roomsTable .hq-mark:focus-visible{background:#dceafe;color:#245bc3}
+#roomsTable .hq-mark:disabled{cursor:wait}
