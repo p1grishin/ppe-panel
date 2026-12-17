@@ -14,15 +14,15 @@ body.viewer{color:#1c2c45}.viewerTools{z-index:70}.board-top-status{position:fix
 .board-lamp{display:block;width:14px;height:14px;border-radius:50%;margin:0 6px;background:#d8a342;box-shadow:0 0 0 4px #d8a34218;flex-shrink:0}
 .board-lamp.online{background:#20a575;box-shadow:0 0 0 4px #20a57518}
 .board-lamp.offline,.board-lamp.unauthorized{background:#cf4b5b;box-shadow:0 0 0 4px #cf4b5b18}
-.viewer .bottomCall .statusToast{position:absolute!important;left:auto!important;right:0!important;top:auto!important;bottom:calc(100% + 12px)!important;transform:translateY(8px)!important;max-width:min(540px,75vw)!important;padding:12px 18px!important;font-size:clamp(14px,.68vw,27px)!important;font-weight:550!important;line-height:1.35!important;border-radius:11px!important;background:#e7f7efe3!important;box-shadow:0 5px 22px #172d4218!important}
-.viewer .bottomCall .statusToast.is-show{transform:translateY(0)!important}
-.viewer .bottomCall .statusToast{white-space:normal;overflow-wrap:anywhere}
-.viewer .bottomCall .statusToast.is-error{background:#fff0f2dc!important}
-.viewer .bottomCall .statusToast.is-working{background:#eef3ffe0!important}
+.viewer .bottomCard .statusToast{position:absolute!important;left:auto!important;right:0!important;top:auto!important;bottom:calc(100% + 12px)!important;transform:translateY(8px)!important;max-width:min(540px,75vw)!important;padding:12px 18px!important;font-size:clamp(14px,.68vw,27px)!important;font-weight:550!important;line-height:1.35!important;border-radius:11px!important;background:#e7f7efe3!important;box-shadow:0 5px 22px #172d4218!important}
+.viewer .bottomCard .statusToast.is-show{transform:translateY(0)!important}
+.viewer .bottomCard .statusToast{white-space:normal;overflow-wrap:anywhere}
+.viewer .bottomCard .statusToast.is-error{background:#fff0f2dc!important}
+.viewer .bottomCard .statusToast.is-working{background:#eef3ffe0!important}
 .viewer .dynamic-buttons .actionBtn:disabled{cursor:default}
 .viewer .dynamic-buttons .actionBtn.is-recorded:enabled{cursor:pointer;opacity:1}
 .audio-status.missing{color:#7b89a0}
-@media(min-width:3000px){.board-lamp{width:22px;height:22px;margin:0 10px}.viewer .bottomCall .statusToast{max-width:900px!important;padding:18px 26px!important;bottom:calc(100% + 20px)!important}}
+@media(min-width:3000px){.board-lamp{width:22px;height:22px;margin:0 10px}.viewer .bottomCard .statusToast{max-width:900px!important;padding:18px 26px!important;bottom:calc(100% + 20px)!important}}
 @media(min-width:3000px){.bottomCard{padding:20px 24px!important}.dynamic-buttons{gap:14px}.bottomBar{min-height:max(var(--bottom-h),280px)}.toolBtn{width:70px!important;height:70px!important;font-size:36px!important}.viewerTools{gap:12px!important;right:25px!important;top:25px!important}}
 @media(max-width:1400px){.bottomBar{grid-template-columns:minmax(180px,.75fr) minmax(250px,1.4fr) minmax(220px,1fr)}.dynamic-buttons .actionBtn{font-size:12px;min-height:40px}.bottomCard{padding:10px!important}}
 @media(max-width:1000px){.viewerPage{grid-template-columns:minmax(180px,28vw) 1fr}.sideTitle{font-size:min(var(--side-title),22px)}.bottomBar{grid-template-columns:1fr 1fr}.bottomAudio{grid-column:1/-1;display:grid!important;grid-template-columns:60px 1fr;gap:5px 10px;align-items:center}.bottomAudio .audio-status{grid-column:2}.bottomAudio .audio-progress{grid-column:2}.bottomAudio .audio-retry{grid-column:2;width:max-content}.bottomTitle,.bottomLabel{font-size:12px!important}.hold-hint{font-size:8px}.clockBar{font-size:min(var(--clock-font),75px)}.special-dialog #specialButtons{grid-template-columns:1fr}.special-event{min-height:70px}}
@@ -38,3 +38,32 @@ body.viewer{color:#1c2c45}.viewerTools{z-index:70}.board-top-status{position:fix
 .viewer .dynamic-buttons .actionBtn.is-cancel-action{background:#fff7ec;border-color:#e8d4b5;color:#9a6d2d;font-weight:650}
 .viewer .dynamic-buttons .actionBtn small{font-size:.73em;opacity:.85;margin-top:5px}
 @media(min-width:3000px){.viewer .viewerTools{gap:11px!important;padding:11px 14px;border-radius:22px}.viewer .viewerTools .toolBtn{width:66px!important;height:66px!important;border-radius:15px}.viewer .viewerTools .toolBtn svg{width:32px;height:32px}.viewer .board-lamp{width:17px;height:17px;margin:0 11px}.viewer .dynamic-buttons .actionBtn small{font-size:.76em}}
+
+.viewer .bottomBar[hidden],.viewer .bottomCard[hidden]{display:none!important}
+.viewer .bottomBar[data-visible="1"]{grid-template-columns:minmax(0,1fr)}
+.viewer .bottomBar[data-visible="2"]{grid-template-columns:repeat(2,minmax(0,1fr))}
+.viewer .bottomBar[data-visible="2"] .bottomAudio{grid-column:auto}
+@media(max-width:700px){.viewer .bottomBar[data-visible="2"]{grid-template-columns:minmax(0,1fr)}}
+#examTimeTitle{color:inherit;appearance:none;font-family:inherit;text-align:left;background:none;padding:0;border:0;opacity:1;user-select:none;touch-action:manipulation;-webkit-touch-callout:none}
+#examTimeTitle:enabled{cursor:pointer}
+#examTimeTitle:focus-visible{outline:2px solid #417bd4;outline-offset:3px}
+.timePadWrap{position:relative;container-type:size}
+#timePad[hidden],#examTimes[hidden]{display:none!important}
+#examTimes{position:absolute;inset:0;display:grid;align-content:center;justify-items:center;gap:4cqh;text-align:center;line-height:1.05}
+#examTimes span{display:block;font-size:min(12cqh,6cqw);color:#53647c;font-weight:600}
+#examTimes strong{display:block;font-size:min(30cqh,15cqw);font-variant-numeric:tabular-nums;font-weight:800}
+@container (max-height:135px){
+ #examTimes{grid-template-columns:1fr 1fr;align-items:center}
+ #examTimes span{font-size:min(24cqh,5cqw)}
+ #examTimes strong{font-size:min(48cqh,11cqw)}
+}
+#timeDialog{border:none;border-radius:18px;padding:24px;color:#1c2c45;max-width:min(420px,85vw);font:18px system-ui}
+#timeDialog::backdrop{background:#192b4366}
+#timeDialog h2{margin:0;font-size:24px}
+#timeDialog input,#timeDialog button{border:1px solid #ccd9ed;background:#f4f8ff;color:inherit;padding:10px 12px;font:inherit;border-radius:9px}
+#timeDialog form>div{display:flex;gap:9px;flex-wrap:wrap}
+#timeDialog button{font-size:16px;font-weight:600;cursor:pointer}
+#timeDialog button[type=submit]{background:#265ed4;color:white}
+#timeDialog #resetExamTime{color:#b62838;margin-right:auto}
+#examTimeNotice{position:fixed;top:20px;left:50%;transform:translateX(-50%);z-index:120;background:#fff5e8;color:#813910;padding:16px 20px;border-radius:12px;box-shadow:0 2px 20px #293a5526;font-size:18px}
+#timeEdit{width:90px;text-align:center;font-variant-numeric:tabular-nums}

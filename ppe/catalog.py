@@ -26,6 +26,9 @@ def validate_preset(value):
             raise ValueError("Укажите exam_kind и room_role для каждого предмета")
         if not isinstance(row.get("full_name"),str) or not row["full_name"].strip() or len(row["full_name"])>200:
             raise ValueError("Не заполнено название предмета")
+        minutes = row.get("duration_minutes")
+        if minutes is not None and (type(minutes) is not int or not 1 <= minutes <= 1439):
+            raise ValueError("Продолжительность должна быть целым числом минут или null")
         codes=row.get("status_codes")
         if not isinstance(codes,list) or any(not isinstance(x,str) for x in codes):
             raise ValueError("Статусы пресета задаются явным списком status_codes")

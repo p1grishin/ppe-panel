@@ -6,7 +6,9 @@
   "source": {
     "document": "Статусы_ЕГЭ_ОГЭ_2026(1).pdf",
     "sha256": "1ad11de26de1033504b58dde741137bdc2c4c3facc3dce49119c231cfa871657",
-    "description": "Предметные статусы по двум таблицам, предоставленным владельцем проекта."
+    "description": "Предметные статусы по двум таблицам, предоставленным владельцем проекта.",
+    "duration_ege": "https://www.garant.ru/products/ipo/prime/doc/413107427/",
+    "duration_oge": "https://www.garant.ru/products/ipo/prime/doc/413107429/"
   },
   "audio_groups": {
     "ege_common": "Общая ЕГЭ",
@@ -31,6 +33,7 @@
       "full_name": "ЕГЭ Русский язык",
       "short_name": "РУС",
       "code": "01",
+      "duration_minutes": 210,
       "profile": "standard",
       "status_codes": [
         "print_started",
@@ -49,6 +52,7 @@
       "full_name": "ЕГЭ Математика (профиль)",
       "short_name": "МАТ",
       "code": "02",
+      "duration_minutes": 235,
       "profile": "standard",
       "status_codes": [
         "print_started",
@@ -67,6 +71,7 @@
       "full_name": "ЕГЭ Физика",
       "short_name": "ФИЗ",
       "code": "03",
+      "duration_minutes": 235,
       "profile": "standard",
       "status_codes": [
         "print_started",
@@ -85,6 +90,7 @@
       "full_name": "ЕГЭ Химия",
       "short_name": "ХИМ",
       "code": "04",
+      "duration_minutes": 210,
       "profile": "standard",
       "status_codes": [
         "print_started",
@@ -103,6 +109,7 @@
       "full_name": "ЕГЭ Биология",
       "short_name": "БИО",
       "code": "06",
+      "duration_minutes": 235,
       "profile": "standard",
       "status_codes": [
         "print_started",
@@ -121,6 +128,7 @@
       "full_name": "ЕГЭ История",
       "short_name": "ИСТ",
       "code": "07",
+      "duration_minutes": 210,
       "profile": "standard",
       "status_codes": [
         "print_started",
@@ -139,6 +147,7 @@
       "full_name": "ЕГЭ География",
       "short_name": "ГЕО",
       "code": "08",
+      "duration_minutes": 180,
       "profile": "standard",
       "status_codes": [
         "print_started",
@@ -157,6 +166,7 @@
       "full_name": "ЕГЭ Английский язык (письменная часть)",
       "short_name": "АНГ",
       "code": "09",
+      "duration_minutes": 190,
       "profile": "listening",
       "status_codes": [
         "print_started",
@@ -176,6 +186,7 @@
       "full_name": "ЕГЭ Немецкий язык (письменная часть)",
       "short_name": "НЕМ",
       "code": "10",
+      "duration_minutes": 190,
       "profile": "listening",
       "status_codes": [
         "print_started",
@@ -195,6 +206,7 @@
       "full_name": "ЕГЭ Французский язык (письменная часть)",
       "short_name": "ФРА",
       "code": "11",
+      "duration_minutes": 190,
       "profile": "listening",
       "status_codes": [
         "print_started",
@@ -214,6 +226,7 @@
       "full_name": "ЕГЭ Обществознание",
       "short_name": "ОБЩ",
       "code": "12",
+      "duration_minutes": 210,
       "profile": "standard",
       "status_codes": [
         "print_started",
@@ -232,6 +245,7 @@
       "full_name": "ЕГЭ Испанский язык (письменная часть)",
       "short_name": "ИСП",
       "code": "13",
+      "duration_minutes": 190,
       "profile": "listening",
       "status_codes": [
         "print_started",
@@ -251,6 +265,7 @@
       "full_name": "ЕГЭ Китайский язык (письменная часть)",
       "short_name": "КИТ",
       "code": "14",
+      "duration_minutes": 180,
       "profile": "listening",
       "status_codes": [
         "print_started",
@@ -270,6 +285,7 @@
       "full_name": "ЕГЭ Литература",
       "short_name": "ЛИТ",
       "code": "18",
+      "duration_minutes": 235,
       "profile": "standard",
       "status_codes": [
         "print_started",
@@ -288,6 +304,7 @@
       "full_name": "ЕГЭ Математика (база)",
       "short_name": "МАТ",
       "code": "22",
+      "duration_minutes": 180,
       "profile": "standard",
       "status_codes": [
         "print_started",
@@ -306,6 +323,7 @@
       "full_name": "ЕГЭ Информатика (КЕГЭ)",
       "short_name": "ИНФ",
       "code": "25",
+      "duration_minutes": 235,
       "profile": "standard",
       "status_codes": [
         "print_started",
@@ -324,6 +342,7 @@
       "full_name": "ЕГЭ Английский язык (устная часть)",
       "short_name": "АНГ",
       "code": "29",
+      "duration_minutes": null,
       "profile": "preparation",
       "status_codes": [
         "print_started",
@@ -342,6 +361,7 @@
       "full_name": "ЕГЭ Английский язык (устная часть)",
       "short_name": "АНГ",
       "code": "29",
+      "duration_minutes": 17,
       "profile": "standard",
       "status_codes": [
         "exam_started",
@@ -358,6 +378,7 @@
       "full_name": "ЕГЭ Немецкий язык (устная часть)",
       "short_name": "НЕМ",
       "code": "30",
+      "duration_minutes": null,
       "profile": "preparation",
       "status_codes": [
         "print_started",
@@ -376,6 +397,7 @@
       "full_name": "ЕГЭ Немецкий язык (устная часть)",
       "short_name": "НЕМ",
       "code": "30",
+      "duration_minutes": 17,
       "profile": "standard",
       "status_codes": [
         "exam_started",
@@ -392,6 +414,7 @@
       "full_name": "ЕГЭ Французский язык (устная часть)",
       "short_name": "ФРА",
       "code": "31",
+      "duration_minutes": null,
       "profile": "preparation",
       "status_codes": [
         "print_started",
@@ -410,6 +433,7 @@
       "full_name": "ЕГЭ Французский язык (устная часть)",
       "short_name": "ФРА",
       "code": "31",
+      "duration_minutes": 17,
       "profile": "standard",
       "status_codes": [
         "exam_started",
@@ -426,6 +450,7 @@
       "full_name": "ЕГЭ Испанский язык (устная часть)",
       "short_name": "ИСП",
       "code": "33",
+      "duration_minutes": null,
       "profile": "preparation",
       "status_codes": [
         "print_started",
@@ -444,6 +469,7 @@
       "full_name": "ЕГЭ Испанский язык (устная часть)",
       "short_name": "ИСП",
       "code": "33",
+      "duration_minutes": 17,
       "profile": "standard",
       "status_codes": [
         "exam_started",
@@ -460,6 +486,7 @@
       "full_name": "ЕГЭ Китайский язык (устная часть)",
       "short_name": "КИТ",
       "code": "34",
+      "duration_minutes": null,
       "profile": "preparation",
       "status_codes": [
         "print_started",
@@ -478,6 +505,7 @@
       "full_name": "ЕГЭ Китайский язык (устная часть)",
       "short_name": "КИТ",
       "code": "34",
+      "duration_minutes": 14,
       "profile": "standard",
       "status_codes": [
         "exam_started",
@@ -494,6 +522,7 @@
       "full_name": "ОГЭ Русский язык",
       "short_name": "РУС",
       "code": "01",
+      "duration_minutes": 235,
       "profile": "standard",
       "status_codes": [
         "print_started",
@@ -512,6 +541,7 @@
       "full_name": "ОГЭ Математика",
       "short_name": "МАТ",
       "code": "02",
+      "duration_minutes": 235,
       "profile": "standard",
       "status_codes": [
         "print_started",
@@ -530,6 +560,7 @@
       "full_name": "ОГЭ Физика (КОГЭ)",
       "short_name": "ФИЗ",
       "code": "03",
+      "duration_minutes": 180,
       "profile": "standard",
       "status_codes": [
         "exam_started",
@@ -546,6 +577,7 @@
       "full_name": "ОГЭ Химия",
       "short_name": "ХИМ",
       "code": "04",
+      "duration_minutes": 180,
       "profile": "standard",
       "status_codes": [
         "print_started",
@@ -564,6 +596,7 @@
       "full_name": "ОГЭ Информатика (КОГЭ)",
       "short_name": "ИНФ",
       "code": "05",
+      "duration_minutes": 150,
       "profile": "standard",
       "status_codes": [
         "exam_started",
@@ -580,6 +613,7 @@
       "full_name": "ОГЭ Биология (КОГЭ)",
       "short_name": "БИО",
       "code": "06",
+      "duration_minutes": 150,
       "profile": "standard",
       "status_codes": [
         "exam_started",
@@ -596,6 +630,7 @@
       "full_name": "ОГЭ История (КОГЭ)",
       "short_name": "ИСТ",
       "code": "07",
+      "duration_minutes": 180,
       "profile": "standard",
       "status_codes": [
         "exam_started",
@@ -612,6 +647,7 @@
       "full_name": "ОГЭ География (КОГЭ)",
       "short_name": "ГЕО",
       "code": "08",
+      "duration_minutes": 150,
       "profile": "standard",
       "status_codes": [
         "exam_started",
@@ -628,6 +664,7 @@
       "full_name": "ОГЭ Английский язык (КОГЭ)",
       "short_name": "АНГ",
       "code": "09",
+      "duration_minutes": 135,
       "profile": "standard",
       "status_codes": [
         "exam_started",
@@ -644,6 +681,7 @@
       "full_name": "ОГЭ Немецкий язык (КОГЭ)",
       "short_name": "НЕМ",
       "code": "10",
+      "duration_minutes": 135,
       "profile": "standard",
       "status_codes": [
         "exam_started",
@@ -660,6 +698,7 @@
       "full_name": "ОГЭ Французский язык (КОГЭ)",
       "short_name": "ФРА",
       "code": "11",
+      "duration_minutes": 135,
       "profile": "standard",
       "status_codes": [
         "exam_started",
@@ -676,6 +715,7 @@
       "full_name": "ОГЭ Обществознание",
       "short_name": "ОБЩ",
       "code": "12",
+      "duration_minutes": 180,
       "profile": "standard",
       "status_codes": [
         "print_started",
@@ -694,6 +734,7 @@
       "full_name": "ОГЭ Испанский язык (КОГЭ)",
       "short_name": "ИСП",
       "code": "13",
+      "duration_minutes": 135,
       "profile": "standard",
       "status_codes": [
         "exam_started",
@@ -710,6 +751,7 @@
       "full_name": "ОГЭ Литература",
       "short_name": "ЛИТ",
       "code": "18",
+      "duration_minutes": 235,
       "profile": "standard",
       "status_codes": [
         "print_started",

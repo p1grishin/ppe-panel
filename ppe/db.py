@@ -8,7 +8,7 @@ import shutil
 import sqlite3
 import uuid
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -17,7 +17,7 @@ from zoneinfo import ZoneInfo
 from . import VERSION, instruction_names
 from .organizations import normalize_organizations, render_organizations, organization_display
 EVENT_PRESET=json.loads((Path(__file__).resolve().parent.parent/"presets/events-defaults.json").read_text(encoding="utf-8"))
-from .catalog import BUILTIN, DEFAULT_TEMPLATE, BY_KEY, KINDS, ROLES, default_statuses, match_legacy, merge_preset, validate_preset, results_date_key
+from .catalog import BUILTIN, DEFAULT_TEMPLATE, KINDS, ROLES, default_statuses, match_legacy, merge_preset, validate_preset, results_date_key
 
 ROOM_UPSERT = """
     INSERT INTO rooms(session_id,number,subject_id,organization_ids_json,class_code,
@@ -56,6 +56,16 @@ def legacy_time(value: str) -> str:
 
 def dumps(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+def minutes(value, *, extra=False):
+    if value is None or value == "":
+        return 0 if extra else None
+    if isinstance(value, str) and re.fullmatch("[0-9]{1,4}", value):
+        value = int(value)
+    if type(value) is not int or not (0 if extra else 1) <= value < 1440:
+        raise DomainError("Укажите целое число минут меньше суток. Дополнительное время может быть нулевым.", 422)
+    return value
 
 
 def room_key(value: str):
@@ -112,6 +122,22 @@ class Database:
     @staticmethod
     def set_setting(cx, key, value):
         cx.execute("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key,dumps(value)))
+
+    @staticmethod
+    def display_config(cx):
+        return {"auto_time": True, **Database.get_setting(cx, "display", {"seq": 0, "audio": True, "statuses": True, "calls": True})}
+
+    def set_display(self, key, visible):
+        # Independent from day revisions so toggling controls never invalidates an open draft.
+        if key not in ("audio", "statuses", "calls", "auto_time") or not isinstance(visible, bool):
+            raise DomainError("Проверьте блок и признак видимости", 422)
+        with self.write() as cx:
+            config = self.display_config(cx)
+            if config[key] != visible:
+                config[key] = visible
+                config["seq"] += 1
+                self.set_setting(cx, "display", config)
+            return config
 
     @staticmethod
     def active_id(cx):
@@ -324,6 +350,32 @@ class Database:
                     self.set_setting(cx,"template",template)
                     self.bump(cx)
                 self.set_setting(cx,"organization_grid_2015_applied",True)
+        with self.write() as cx:
+            if 'duration_minutes' not in {r[1] for r in cx.execute('PRAGMA table_info(subjects)')}:
+                cx.execute("ALTER TABLE subjects ADD COLUMN duration_minutes INTEGER")
+                self.bump(cx)
+            defaults = [(s["duration_minutes"], s["preset_key"]) for s in BUILTIN["items"] if s.get("duration_minutes")]
+            if defaults and not self.get_setting(cx, "duration_defaults_applied", False):
+                cx.executemany("UPDATE subjects SET duration_minutes=? WHERE preset_key=? AND duration_minutes IS NULL",defaults)
+                self.set_setting(cx, "duration_defaults_applied", True)
+                self.bump(cx)
+            if 'extra_minutes' not in room_columns:
+                cx.execute("ALTER TABLE rooms ADD COLUMN extra_minutes INTEGER NOT NULL DEFAULT 0")
+            if 'timing_json' not in room_columns:
+                cx.execute("ALTER TABLE rooms ADD COLUMN timing_json TEXT NOT NULL DEFAULT '{}'")
+            # A new assignment must never inherit a running clock or its automatic status.
+            for operation, condition, suffix in [
+                ("DELETE", "", "delete"),
+                ("UPDATE OF subject_id", "WHEN OLD.subject_id IS NOT NEW.subject_id", "change")
+            ]:
+                reset = """UPDATE rooms SET timing_json='{}',extra_minutes=0
+                           WHERE session_id=NEW.session_id AND number=NEW.number;""" if suffix == "change" else ""
+                cx.execute(f"""CREATE TRIGGER IF NOT EXISTS timing_{suffix} AFTER {operation} ON rooms {condition}
+                    BEGIN
+                        DELETE FROM room_status WHERE session_id=OLD.session_id AND room=OLD.number
+                            AND type_code='exam_started' AND event_id=json_extract(OLD.timing_json,'$.event_id');
+                        {reset}
+                    END""")
         self.scan_media()
         instruction_names.migrate_names(self)
 
@@ -500,8 +552,9 @@ class Database:
                 marks.setdefault(number, []).append(code)
             mark_seq = self.get_setting(cx, "hq_mark_seq", 0)
             rooms=[]
-            for r in cx.execute("SELECT r.number,r.subject_id,s.full_name,s.short_name,s.code,s.audio_file,s.profile,s.status_codes,s.exam_kind,s.room_role,s.preset_key,s.audio_group,s.default_status_codes,r.organization_ids_json,r.class_code,r.class_category,r.class_values_json,r.import_sources_json,r.import_details_json,EXISTS(SELECT 1 FROM events e WHERE e.session_id=r.session_id AND e.room=r.number) AS has_history FROM rooms r LEFT JOIN subjects s ON s.id=r.subject_id WHERE r.session_id=?",(sid,)):
+            for r in cx.execute("SELECT r.number,r.subject_id,r.extra_minutes,r.timing_json,s.duration_minutes,s.full_name,s.short_name,s.code,s.audio_file,s.profile,s.status_codes,s.exam_kind,s.room_role,s.preset_key,s.audio_group,s.default_status_codes,r.organization_ids_json,r.class_code,r.class_category,r.class_values_json,r.import_sources_json,r.import_details_json,EXISTS(SELECT 1 FROM events e WHERE e.session_id=r.session_id AND e.room=r.number) AS has_history FROM rooms r LEFT JOIN subjects s ON s.id=r.subject_id WHERE r.session_id=?",(sid,)):
                 item=dict(r)
+                item["timing"]=json.loads(item.pop("timing_json"))
                 selected=item.pop("organization_ids_json")
                 item["class_values"]=json.loads(item.pop("class_values_json"))
                 item["import_sources"]=json.loads(item.pop("import_sources_json"))
@@ -515,7 +568,7 @@ class Database:
                 rooms.append(item)
             rooms.sort(key=lambda r:room_key(r["number"]))
             import_drafts=[{"key":r["draft_key"],"packet":json.loads(r["packet_json"])} for r in cx.execute("SELECT draft_key,packet_json FROM import_drafts WHERE session_id=? ORDER BY draft_key",(sid,))]
-            return {"ok":True,"version":VERSION,"revision":self.get_setting(cx,"revision",1),"active_session_id":self.active_id(cx),"active_ppe_code":active_ppe_code,"header_ppe_code":header_ppe_code,"session":session,"import_drafts":import_drafts,"sessions":[dict(r) for r in cx.execute("SELECT id,name,exam_date,created_at FROM sessions ORDER BY id DESC")],"rooms":rooms,"room_registry":self.registry_rows(cx),"subjects":[self.subject(r) for r in cx.execute("SELECT * FROM subjects ORDER BY rowid")],"event_types":[self.definition(r) for r in cx.execute("SELECT * FROM event_types ORDER BY sort_order,code")],"requests":self.request_rows(cx,sid),"events":[dict(r) for r in cx.execute("SELECT * FROM events WHERE session_id=? ORDER BY id DESC LIMIT 200",(sid,))],"cursor":cx.execute("SELECT COALESCE(MAX(id),0) FROM events").fetchone()[0],"media":[self.media_item(r) for r in cx.execute("SELECT * FROM media ORDER BY category,name")],"template":self.get_setting(cx,"template",{}),"ui":self.get_setting(cx,"ui",UI_DEFAULTS),"notifications":self.get_setting(cx,"notifications",{}),"migration":self.get_setting(cx,"migration",{}),"server_time":now(),"catalog":BUILTIN,"table_columns":[d["code"] for d in self.definitions_for_table(cx,rooms)],"unseen_events":[dict(r) for r in cx.execute("SELECT e.* FROM events e LEFT JOIN event_ack a ON a.event_id=e.id WHERE e.session_id=? AND e.imported=0 AND e.kind != 'request' AND a.event_id IS NULL ORDER BY e.id DESC LIMIT 100",(sid,))]}
+            return {"ok":True,"version":VERSION,"revision":self.get_setting(cx,"revision",1),"active_session_id":self.active_id(cx),"active_ppe_code":active_ppe_code,"header_ppe_code":header_ppe_code,"session":session,"import_drafts":import_drafts,"sessions":[dict(r) for r in cx.execute("SELECT id,name,exam_date,created_at FROM sessions ORDER BY id DESC")],"rooms":rooms,"room_registry":self.registry_rows(cx),"subjects":[self.subject(r) for r in cx.execute("SELECT * FROM subjects ORDER BY rowid")],"event_types":[self.definition(r) for r in cx.execute("SELECT * FROM event_types ORDER BY sort_order,code")],"requests":self.request_rows(cx,sid),"events":[dict(r) for r in cx.execute("SELECT * FROM events WHERE session_id=? ORDER BY id DESC LIMIT 200",(sid,))],"cursor":cx.execute("SELECT COALESCE(MAX(id),0) FROM events").fetchone()[0],"media":[self.media_item(r) for r in cx.execute("SELECT * FROM media ORDER BY category,name")],"template":self.get_setting(cx,"template",{}),"ui":self.get_setting(cx,"ui",UI_DEFAULTS),"display":self.display_config(cx),"notifications":self.get_setting(cx,"notifications",{}),"migration":self.get_setting(cx,"migration",{}),"server_time":now(),"catalog":BUILTIN,"table_columns":[d["code"] for d in self.definitions_for_table(cx,rooms)],"unseen_events":[dict(r) for r in cx.execute("SELECT e.* FROM events e LEFT JOIN event_ack a ON a.event_id=e.id WHERE e.session_id=? AND e.imported=0 AND e.kind != 'request' AND a.event_id IS NULL ORDER BY e.id DESC LIMIT 100",(sid,))]}
 
     @staticmethod
     def registry_rows(cx):
@@ -601,7 +654,68 @@ class Database:
         system["organization_code"]=organization["organization_code"]
         definitions=[d for d in snapshot["event_types"] if d["code"] in assigned["allowed_codes"]]
         audio=next((m for m in snapshot["media"] if m["category"]=="instructions" and m["name"]==subject["audio_file"]),None)
-        return {"ok":True,"assigned":True,"room":room,"session_id":snapshot["session"]["id"],"board_epoch":snapshot["session"]["board_epoch"],"revision":snapshot["revision"],"meta":{**meta,**organization,"room_number":visible_room,"subject_code":subject["code"],"subject_short_name":subject["short_name"],"subject_full_name":subject["full_name"],"active_audio":subject["audio_file"]},"values":snapshot["session"]["values"],"system_values":system,"template":snapshot["template"],"ui":snapshot["ui"],"event_types":definitions,"notifications":snapshot["notifications"],"audio":audio,"statuses":assigned["statuses"],"requests":[r for r in snapshot["requests"] if r["room"]==room and r["state"] in {"new","in_progress"}],"server_time":now()}
+        return {"ok":True,"assigned":True,"room":room,"subject_id":assigned["subject_id"],"timing":assigned["timing"],"duration_minutes":assigned["duration_minutes"],"extra_minutes":assigned["extra_minutes"],"session_id":snapshot["session"]["id"],"board_epoch":snapshot["session"]["board_epoch"],"revision":snapshot["revision"],"meta":{**meta,**organization,"room_number":visible_room,"subject_code":subject["code"],"subject_short_name":subject["short_name"],"subject_full_name":subject["full_name"],"active_audio":subject["audio_file"]},"values":snapshot["session"]["values"],"system_values":system,"template":snapshot["template"],"ui":snapshot["ui"],"display":snapshot["display"],"event_types":definitions,"notifications":snapshot["notifications"],"audio":audio,"statuses":assigned["statuses"],"requests":[r for r in snapshot["requests"] if r["room"]==room and r["state"] in {"new","in_progress"}],"server_time":now()}
+
+    def exam_time(self, sid, room, epoch, subject_id, action, seq, start_text=None, *, reset_by=None):
+        """Use the server clock and serialize changes from all devices in this room."""
+        if (type(sid) is not int or type(epoch) is not int or not isinstance(room, str)
+                or not isinstance(subject_id, str) or (reset_by is not None and action != "reset")):
+            raise DomainError("Проверьте день экзамена и назначение аудитории.", 422)
+        actor = reset_by or "board"
+        with self.write() as cx:
+            row = cx.execute("""SELECT r.*, s.*, s.id AS subject_id, d.board_epoch
+                    FROM rooms r JOIN subjects s ON r.subject_id=s.id JOIN sessions d ON r.session_id=d.id
+                    WHERE r.session_id=? AND r.number=?""", (sid,room)).fetchone()
+            if (sid != self.active_id(cx) or not row or epoch != row["board_epoch"]
+                    or row["subject_id"] != subject_id or (not reset_by and not self.display_config(cx)["auto_time"])):
+                raise DomainError("Назначение или режим изменились. Обновите панель.", 409)
+            before = json.loads(row["timing_json"])
+            running = bool(before.get("start"))
+            if action not in ("start", "correct", "reset") or type(seq) is not int:
+                raise DomainError("Некорректное действие со временем.", 422)
+            if seq != before.get("seq", 0) or (action == "start" and running) or (action != "start" and not running):
+                raise DomainError("Время уже изменено на другой панели. Проверьте показания.", 409)
+            stamp = now()
+            local = datetime.fromisoformat(stamp).astimezone(MOSCOW).replace(second=0, microsecond=0)
+            current = {"seq": self.get_setting(cx, "timing_seq", 0)+1}
+            self.set_setting(cx, "timing_seq", current["seq"])
+            event = None
+            if action == "reset":
+                if before.get("event_id"):
+                    cx.execute("DELETE FROM room_status WHERE session_id=? AND room=? AND type_code='exam_started' AND event_id=?",
+                               (sid, room, before["event_id"]))
+                    cx.execute("INSERT OR IGNORE INTO event_ack VALUES(?,?,?)", (before["event_id"], actor, stamp))
+            else:
+                duration = before.get("duration_minutes", row["duration_minutes"])
+                extra = before.get("extra_minutes", row["extra_minutes"])
+                if not duration or duration+extra >= 1440:
+                    raise DomainError("Уточните продолжительность экзамена в штабе.", 422)
+                if action == "correct":
+                    if not isinstance(start_text,str) or not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]",start_text):
+                        raise DomainError("Укажите начало в формате ЧЧ:ММ.", 422)
+                    hour, minute = map(int,start_text.split(":"))
+                    local = datetime.fromisoformat(before["start"]).replace(hour=hour,minute=minute)
+                    if before.get("event_id"):
+                        current["event_id"] = before["event_id"]
+                elif "exam_started" in self.allowed_codes(cx, row):
+                    definition = cx.execute("SELECT * FROM event_types WHERE code='exam_started' AND kind='status'").fetchone()
+                    exists = cx.execute("SELECT 1 FROM room_status WHERE session_id=? AND room=? AND type_code='exam_started'",
+                                        (sid, room)).fetchone()
+                    if definition and not exists:
+                        eid = cx.execute("""INSERT INTO events(session_id,room,type_code,kind,label,severity,color,occurred_at)
+                            VALUES(?,?,'exam_started','status',?,?,?,?)""",
+                            (sid,room,definition["label"],definition["severity"],definition["color"],stamp)).lastrowid
+                        cx.execute("INSERT INTO room_status VALUES(?,?,'exam_started',?)", (sid,room,eid))
+                        cx.execute("DELETE FROM hq_marks WHERE session_id=? AND room=? AND type_code='exam_started'",(sid,room))
+                        current["event_id"] = eid
+                        event = dict(cx.execute("SELECT * FROM events WHERE id=?", (eid,)).fetchone())
+                end = local + timedelta(minutes=duration+extra)
+                current.update(start=local.isoformat(), end=end.isoformat(), duration_minutes=duration, extra_minutes=extra)
+            cx.execute("UPDATE rooms SET timing_json=? WHERE session_id=? AND number=?", (dumps(current),sid,room))
+            cx.execute("INSERT INTO audit(action,actor,at,detail) VALUES(?,?,?,?)",
+                       ("time."+action, actor, stamp, dumps(dict(session_id=sid,room=room,before=before,after=current))))
+            return dict(session_id=sid, room=room, subject_id=subject_id, board_epoch=epoch, timing=current,
+                        reset_event=before.get("event_id") if action=="reset" else None, event=event, server_time=stamp)
 
     def set_hq_mark(self, sid, room, code, checked, expected_revision):
         """A desk check is never a submitted event. Write the requested state, not a toggle."""
@@ -748,7 +862,7 @@ class Database:
             if key and not re.fullmatch(r"[a-z0-9_]{3,100}",key): raise DomainError("Некорректный ключ пресета",422)
             defaults=item.get("default_status_codes")
             if defaults is not None and (not isinstance(defaults,list) or any(not isinstance(x,str) for x in defaults)): raise DomainError("Некорректные исходные статусы пресета",422)
-            clean.append((ident,name,str(item.get("short_name",""))[:20],str(item.get("code",""))[:20],str(item.get("audio_file",""))[:240],profile,dumps(status_codes) if status_codes is not None else None,kind,role,key,str(item.get("audio_group","") or "")[:100],dumps(defaults) if defaults is not None else None,str(item.get("audio_group_label","") or "")[:200]))
+            clean.append((ident,name,str(item.get("short_name",""))[:20],str(item.get("code",""))[:20],str(item.get("audio_file",""))[:240],profile,dumps(status_codes) if status_codes is not None else None,kind,role,key,str(item.get("audio_group","") or "")[:100],dumps(defaults) if defaults is not None else None,str(item.get("audio_group_label","") or "")[:200],minutes(item.get("duration_minutes")), "duration_minutes" in item))
         with self.write() as cx:
             self.check_revision(cx,expected_revision)
             if ids:
@@ -759,7 +873,10 @@ class Database:
             valid={r[0] for r in cx.execute("SELECT code FROM event_types WHERE kind IN ('status','service')")}
             for row in clean:
                 if any(row[i] is not None and not set(json.loads(row[i]))<=valid for i in (6,11)): raise DomainError("В наборе предмета указан неизвестный статус",422)
-                cx.execute("INSERT INTO subjects(id,full_name,short_name,code,audio_file,profile,status_codes,exam_kind,room_role,preset_key,audio_group,default_status_codes,audio_group_label) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET full_name=excluded.full_name,short_name=excluded.short_name,code=excluded.code,audio_file=excluded.audio_file,profile=excluded.profile,status_codes=excluded.status_codes,exam_kind=excluded.exam_kind,room_role=excluded.room_role,preset_key=excluded.preset_key,audio_group=excluded.audio_group,default_status_codes=excluded.default_status_codes,audio_group_label=excluded.audio_group_label",row)
+                cx.execute("INSERT INTO subjects(id,full_name,short_name,code,audio_file,profile,status_codes,exam_kind,room_role,preset_key,audio_group,default_status_codes,audio_group_label,duration_minutes) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET full_name=excluded.full_name,short_name=excluded.short_name,code=excluded.code,audio_file=excluded.audio_file,profile=excluded.profile,status_codes=excluded.status_codes,exam_kind=excluded.exam_kind,room_role=excluded.room_role,preset_key=excluded.preset_key,audio_group=excluded.audio_group,default_status_codes=excluded.default_status_codes,audio_group_label=excluded.audio_group_label,duration_minutes=CASE WHEN ? THEN excluded.duration_minutes ELSE subjects.duration_minutes END",row)
+            if cx.execute("""SELECT 1 FROM rooms r JOIN subjects s ON r.subject_id=s.id
+                    WHERE s.duration_minutes + r.extra_minutes >= 1440""").fetchone():
+                raise DomainError("Проверьте длительность с учётом дополнительного времени. Общая продолжительность должна быть меньше суток.",422)
             for row in cx.execute("SELECT id FROM subjects").fetchall():
                 if row[0] not in ids: cx.execute("DELETE FROM subjects WHERE id=?",(row[0],))
             managed = self.get_setting(cx, instruction_names.MANAGED, {})
@@ -811,9 +928,10 @@ class Database:
             previous={r["number"]:json.loads(r["organization_ids_json"]) if r["organization_ids_json"] is not None else all_ids for r in cx.execute("SELECT * FROM rooms WHERE session_id=?",(sid,))}
             previous_rows={r["number"]:dict(r) for r in cx.execute("SELECT * FROM rooms WHERE session_id=?",(sid,))}
             rows=[]
+            durations = dict(cx.execute("SELECT id,duration_minutes FROM subjects"))
             for index,(room,subject,selected) in enumerate(cleaned):
                 if not cx.execute("SELECT 1 FROM room_registry WHERE number=?",(room,)).fetchone(): raise DomainError(f"Добавьте кабинет {room} в реестр кабинетов перед назначением.",422)
-                if subject and not cx.execute("SELECT 1 FROM subjects WHERE id=?",(subject,)).fetchone(): raise DomainError(f"Аудитория {room}: выбран неизвестный предмет",422)
+                if subject and subject not in durations: raise DomainError(f"Аудитория {room}: выбран неизвестный предмет",422)
                 if selected is None: selected=[key for key in previous.get(room,all_ids) if key in known]
                 if not isinstance(selected,list) or any(not isinstance(key,str) for key in selected) or not set(selected)<=known:
                     raise DomainError(f"Аудитория {room}: выбрана школа, которой нет в списке дня",422)
@@ -829,6 +947,17 @@ class Database:
             cx.executemany("DELETE FROM rooms WHERE session_id=? AND number=?",
                            [(sid, number) for number in previous_rows.keys() - seen])
             cx.executemany(ROOM_UPSERT,rows)
+            for item, (room, subject, _) in zip(items, cleaned):
+                old = previous_rows.get(room)
+                same = old and old["subject_id"] == subject
+                previous_extra = old["extra_minutes"] if same else 0
+                extra = minutes(item.get("extra_minutes",previous_extra), extra=True)
+                if same and old["extra_minutes"] != extra and json.loads(old["timing_json"]).get("start"):
+                    raise DomainError(f"Аудитория {room}: сначала сбросьте время на панели, затем измените параметры расчёта.", 409)
+                duration = durations.get(subject)
+                if duration and duration+extra >= 1440:
+                    raise DomainError(f"Аудитория {room}: общая продолжительность должна быть меньше суток.", 422)
+                cx.execute("UPDATE rooms SET extra_minutes=? WHERE session_id=? AND number=?", (extra,sid,room))
             new_values=values if values is not None else json.loads(current["values_json"])
             cx.execute("UPDATE sessions SET meta_json=?,values_json=?,exam_date=? WHERE id=?",(dumps(new_meta),dumps(new_values),new_meta.get("exam_date",current["exam_date"]),sid))
             return self.bump(cx)

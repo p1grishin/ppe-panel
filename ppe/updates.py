@@ -182,10 +182,10 @@ def register_updates(app, db, admin, changed):
             if action == 'install':
                 info = maintenance(db, repo)
                 if info.get('state') != 'ready':
-                    raise DomainError(info.get('message') or 'Служба обновления недоступна. Проверьте контейнер ppe-updater.', 409)
+                    raise DomainError(info.get('message') or 'Служба обновления недоступна. Проверьте контейнер обновления.', 409)
                 result = gh.latest(repo, VERSION)
                 if len(result['steps']) > 1 and info.get('protocol') != 2:
-                    raise DomainError('Для установки по порядку сначала обновите ppe-updater до 2.1.5 или новее.', 409)
+                    raise DomainError('Для установки по порядку нужна служба обновления версии 2.1.5 или новее.', 409)
                 if (payload.get('token') != result['token'] or not result['newer'] or result['image'] != payload.get('image')
                         or result['target'] != payload.get('target') or payload.get('confirm') is not True):
                     raise DomainError('Релиз изменился. Повторите проверку и подтвердите установку.', 409)

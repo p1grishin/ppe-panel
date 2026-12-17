@@ -353,3 +353,18 @@ body[data-page="template-editor"] .adminMain{height:calc(100dvh - 64px);min-heig
 #roomsTable .hq-mark[aria-pressed="true"]{background:#e6f6ee;color:#18734b;font-weight:700}
 #roomsTable .hq-mark:hover,#roomsTable .hq-mark:focus-visible{background:#dceafe;color:#245bc3}
 #roomsTable .hq-mark:disabled{cursor:wait}
+
+.display-controls{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 18px;padding:16px 20px}
+.display-controls .card-head{padding:0;border:0;margin:0}
+.display-switches{display:flex;flex-wrap:wrap;gap:8px 22px}
+.display-switches label{display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-size:14px;font-weight:600;color:#273f5e}
+.display-switches input{width:18px;height:18px;accent-color:#2863ca;cursor:pointer;margin:0}
+.editorPage .templateImage,.editorPage .overlayCanvas{transform-origin:0 0}
+.room-assignment-table .room-time-column{width:105px}
+.room-assignment-table .time-total{font-size:10px;color:#546782;display:block;margin-top:4px}
+.catalog-table .subject-duration{width:80px;min-width:70px}
+.hq-room-table .exam-period,.hq-room-table .exam-left{font-variant-numeric:tabular-nums;white-space:nowrap}
+.hq-room-table .exam-left{color:#2353a2;font-weight:700}
+.hq-room-table .hq-time-reset{display:inline-grid;place-items:center;vertical-align:middle;width:22px;height:20px;margin:0 3px 0 -4px;padding:0;border:0;border-radius:5px;background:transparent;color:#c32939;font:600 17px/1 Arial,sans-serif;cursor:pointer}
+.hq-room-table .hq-time-reset:hover,.hq-room-table .hq-time-reset:focus-visible{background:#ffe6e9;color:#a21124}
+.hq-room-table .hq-time-reset:disabled{opacity:.5;cursor:wait}

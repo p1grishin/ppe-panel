@@ -27,9 +27,13 @@
         </div>
 
         <div class="sideCard sideCard--quarter">
-          <div class="sideTitle">Время начала – окончания экзамена</div>
+          <button id="examTimeTitle" class="sideTitle" type="button" disabled>Время начала – окончания экзамена</button>
           <div class="timePadWrap">
             <canvas id="timePad"></canvas>
+            <div id="examTimes" hidden aria-live="polite">
+              <div><span>Начало</span><strong id="examStart"></strong></div>
+              <div><span>Окончание</span><strong id="examEnd"></strong></div>
+            </div>
           </div>
         </div>
 
@@ -61,7 +65,7 @@
         </div>
       </section>
 
-      <section class="bottomBar">
+      <section class="bottomBar" hidden>
 
         <div class="bottomCard bottomAudio">
           <div class="bottomLabel">Аудио</div>
@@ -87,6 +91,18 @@
 
   </div>
 
+  <dialog id="timeDialog" aria-labelledby="timeDialogTitle">
+    <form id="timeCorrection">
+      <h2 id="timeDialogTitle">Время экзамена</h2>
+      <p id="timeBreakdown"></p>
+      <label>Начало по Москве <input id="timeEdit" type="text" inputmode="numeric" placeholder="ЧЧ:ММ" maxlength="5" pattern="([01][0-9]|2[0-3]):[0-5][0-9]" autocomplete="off" required></label>
+      <p>Окончание <strong id="timePreview"></strong></p>
+      <div><button id="resetExamTime" type="button">Сбросить</button>
+        <button id="closeExamTime" type="button">Отмена</button>
+        <button type="submit">Сохранить</button></div>
+    </form>
+  </dialog>
+  <div id="examTimeNotice" role="alert" hidden></div>
   <div id="boardBlock" class="board-block" hidden><div><h1>Аудитория не определена</h1><p id="boardBlockReason"></p><button type="button" id="retryAssignment">Проверить назначение</button></div></div>
   <div id="specialMenu" class="special-layer" hidden><div class="special-dialog" role="dialog" aria-modal="true" aria-labelledby="specialTitle"><div class="special-head"><h2 id="specialTitle">Специальные действия</h2><button id="closeSpecial" type="button" aria-label="Закрыть">×</button></div><p>Служебные отметки и приоритетные обращения</p><div id="specialButtons"></div></div></div>
   <script src="/static/js/common.js?v={{ version }}"></script>

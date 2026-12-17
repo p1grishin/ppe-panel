@@ -161,7 +161,11 @@ def create_app(data_dir: Path | None = None):
             with suppress(Exception): await ws.close(code=1001)
 
     app=FastAPI(title="ППЭ ИП",version=VERSION,lifespan=lifespan,docs_url=None,redoc_url=None)
-    app.add_middleware(PersistentAdminSessionMiddleware,secret_key=secret,session_cookie="ppe_admin_v2",max_age=None,same_site="lax",https_only=os.getenv("PPE_COOKIE_SECURE","0")=="1")
+    # Cookies are shared across ports on the same host.
+    panel_name = os.getenv("PPE_PANEL_NAME", "")
+    cookie = "ppe_admin_v2" + ("_" + hashlib.sha256(panel_name.encode()).hexdigest()[:16] if panel_name else "")
+    admin_secret = hmac.new(secret.encode(), admin_password.encode(), hashlib.sha256).hexdigest()
+    app.add_middleware(PersistentAdminSessionMiddleware,secret_key=admin_secret,session_cookie=cookie,max_age=None,same_site="lax",https_only=os.getenv("PPE_COOKIE_SECURE","0")=="1")
     app.state.db=db;app.state.hub=hub;app.state.signer=signer
 
     @app.exception_handler(DomainError)
@@ -219,7 +223,7 @@ def create_app(data_dir: Path | None = None):
         if time.monotonic()-window>900: window,count=time.monotonic(),0
         if count>=10:
             return templates.TemplateResponse(request=request,name="admin/login.html",context={"csrf":csrf(request),"error":"Слишком много попыток. Повторите вход через 15 минут.","version":VERSION},status_code=429)
-        username=str(form.get("login",""))[:120].strip();password=str(form.get("password",""))[:1000]
+        username=str(form.get("login",""))[:120].strip();password=str(form.get("password",""))
         def verify():
             with db.read() as cx: row=cx.execute("SELECT * FROM admins WHERE username=?",(username,)).fetchone()
             salt=row["salt"] if row else "00"*16
@@ -287,6 +291,21 @@ def create_app(data_dir: Path | None = None):
                 hub.publish({"type":"board.state","event":result["event"],"request":result["request"],"message_id":payload.get("message_id")},roles={"board"},room=room)
         return result
 
+    @app.post("/api/board/exam-time")
+    async def board_exam_time(payload:dict=Body(...)):
+        sid = payload.get("session_id")
+        room = str(payload.get("room","")).strip()
+        if type(sid) is not int:
+            raise DomainError("Не выбран день экзамена", 422)
+        claims = check_board(room, str(payload.get("board_token","")), sid)
+        async with event_lock:
+            result = await run_in_threadpool(db.exam_time, sid, room, claims.get("board_epoch",0),
+                payload.get("subject_id"), payload.get("action"), payload.get("seq"), payload.get("start"))
+            if result["event"]:
+                hub.publish({"type":"event", "event":result["event"], "request":None}, roles={"admin"})
+            hub.publish({"type":"exam.time", **result}, roles={"admin","board"}, room=room)
+        return {"ok":True, **result}
+
     @app.post("/api/board/events")
     @app.post("/api/stats/event")
     @app.post("/api/requests/event")
@@ -310,6 +329,12 @@ def create_app(data_dir: Path | None = None):
 
     async def changed(revision,scope):
         hub.publish({"type":"config.changed","revision":revision,"scope":scope})
+
+    @app.post("/api/display-config")
+    async def display_config(payload: dict = Body(...), user=Depends(require_admin)):
+        config = await run_in_threadpool(db.set_display, payload.get("key"), payload.get("visible"))
+        hub.publish({"type": "display.changed", "display": config}, roles={"admin", "board"})
+        return {"ok": True, "display": config}
 
     register_updates(app, db, require_admin, changed)
 
@@ -451,6 +476,14 @@ def create_app(data_dir: Path | None = None):
         revision=await run_in_threadpool(save)
         await changed(revision,"notifications")
         return {"ok":True,"revision":revision}
+
+    @app.post("/api/admin/exam-time/reset")
+    async def reset_exam_time(payload:dict=Body(...), user=Depends(require_admin)):
+        async with event_lock:
+            result = await run_in_threadpool(db.exam_time, payload.get("session_id"), payload.get("room"),
+                payload.get("board_epoch"), payload.get("subject_id"), "reset", payload.get("seq"), reset_by=user)
+            hub.publish({"type":"exam.time", **result}, roles={"admin","board"}, room=result["room"])
+        return {"ok":True, **result}
 
     @app.post("/api/admin/hq-mark")
     async def hq_mark(payload:dict=Body(...),user=Depends(require_admin)):

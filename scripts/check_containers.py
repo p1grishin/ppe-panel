@@ -36,7 +36,15 @@ for _ in range(50):
 else:
     raise RuntimeError('Update service did not start')
 first = u.settings()
-assert first[0]['Config']['Labels'][u.PROJ]=='ppe-ci'
+assert first[0]['Config']['Labels'][u.PROJ]=='ppeip-school-3373'
+assert u.PANEL=='school-3373' and u.AGENT=='school-3373-update'
+assert first[2] in ('18001:8000','0.0.0.0:18001:8000')
+try:
+    u.verify_pair(u.inspect('ppe-panel'))
+except u.Failure:
+    pass
+else:
+    raise AssertionError('Updater accepted a different project')
 assert u.health(first[0]['Id'],20)=='0.0.1'
 assert u.docker('image','inspect','--format','{{.Id}}','ppe-ci-step:1')==first[0]['Image']
 marker = u.DATA / 'test-marker'

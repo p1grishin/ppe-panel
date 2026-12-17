@@ -46,6 +46,7 @@
  }
  function emit(){updateHeader();window.dispatchEvent(new CustomEvent('ppe:data',{detail:A.data}));}
  function setData(data){
+   if(data.server_time)A.clockOffset=Date.parse(data.server_time)-Date.now();
    A.data=data;if(data.session.id===data.active_session_id)A.liveData=data;A.audioConfig=A.liveData||data;
    const live=A.liveData||data;
    A.cursor=Math.max(A.cursor,data.cursor||0);
@@ -80,6 +81,19 @@
      room.hq_marks=item.marks.filter(code=>!room.statuses[code]);
      if(data===A.data)window.dispatchEvent(new CustomEvent('ppe:hq-mark',{detail:room}));
    }
+ };
+ A.applyExamTime=message=>{
+   let changed=false;
+   for(const data of new Set([A.data,A.liveData])){
+     if(!data||data.session.id!==message.session_id||data.session.board_epoch!==message.board_epoch)continue;
+     const room=data.rooms.find(r=>r.number===message.room&&r.subject_id===message.subject_id);
+     if(!room||(room.timing?.seq||0)>=message.timing.seq)continue;
+     room.timing=message.timing;
+     if(message.reset_event&&room.statuses.exam_started?.id===message.reset_event)delete room.statuses.exam_started;
+     changed=true;
+   }
+   if(message.reset_event&&cards.delete(message.reset_event))renderCards();
+   if(changed)window.dispatchEvent(new CustomEvent('ppe:exam-time'));
  };
  function applyEvent(event,request){
    if(!A.data||known.has(event.id))return;
@@ -141,6 +155,11 @@
  (async()=>{
    try{await A.refresh();}catch(e){toast(e.message,'error',10000);}
    socket=new Realtime({url:'/ws/admin',onState:state,onMessage:async message=>{
+     if(message.server_time)A.clockOffset=Date.parse(message.server_time)-Date.now();
+     if(message.type==='exam.time')return A.applyExamTime(message);
+     if(message.type==='display.changed'||message.type==='snapshot'){
+       window.dispatchEvent(new CustomEvent('ppe:display',{detail:message.display||message.data.display}));
+     }
      if(message.type==='snapshot'){
        A.audioConfig=message.data;A.liveData=message.data;
        const previous=A.cursor;

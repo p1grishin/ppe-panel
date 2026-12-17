@@ -33,9 +33,9 @@
         ${notes(item.notes)}${link(item)}</details>`).join('');
       let action;
       if (plan.state!=='ready') {
-        action=`<p>${esc(plan.state==='different_source'?plan.message:'Служба пока не готова. Повторите проверку через несколько секунд. Если проблема осталась, проверьте ppe-updater.')}</p>`;
+        action=`<p>${esc(plan.state==='different_source'?plan.message:'Служба пока не готова. Повторите проверку через несколько секунд. Если проблема осталась, проверьте контейнер обновления.')}</p>`;
       } else if (many && !plan.sequential) {
-        action='<p>Сначала обновите ppe-updater до версии 2.1.5 или новее. Старая служба не поддерживает установку по порядку.</p>';
+        action='<p>Установите службу обновления версии 2.1.5 или новее. Старая служба не поддерживает установку по порядку.</p>';
       } else {
         action=button('install',many?'Установить по порядку ('+steps.length+')':'Установить '+plan.target,true);
       }
@@ -98,7 +98,7 @@
         }catch(_){ /* Expected during container replacement. */ }
       }
       waiting=false; controls(false);
-      target.textContent='Проверьте состояние контейнеров ppe-panel и ppe-updater и обновите страницу.';
+      target.textContent='Проверьте состояние панели и службы обновления и обновите страницу.';
     }
     root.addEventListener('input',()=>controls(false));
     root.addEventListener('click',async event=>{

@@ -6,7 +6,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: ppe-panel
+    container_name: "${PPE_PANEL_NAME:-ppe-panel}"
     restart: unless-stopped
     working_dir: /app
     entrypoint: ["python", "-u", "-m", "uvicorn"]
@@ -33,7 +33,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.updater
-    container_name: ppe-updater
+    container_name: "${PPE_UPDATER_NAME:-ppe-updater}"
     restart: unless-stopped
     read_only: true
     tmpfs:
@@ -45,6 +45,9 @@ services:
     cap_add:
       - DAC_OVERRIDE
     environment:
+      PPE_PANEL_NAME: "${PPE_PANEL_NAME:-ppe-panel}"
+      PPE_UPDATER_NAME: "${PPE_UPDATER_NAME:-ppe-updater}"
+      PPE_EXPECTED_PROJECT: "${COMPOSE_PROJECT_NAME:-}"
       PPE_TRUSTED_REPOSITORY: "${PPE_TRUSTED_REPOSITORY:-p1grishin/ppe-panel}"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock

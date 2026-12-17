@@ -36,7 +36,8 @@ def package(repo, digest, agent_digest):
     with zipfile.ZipFile(f'PPE-IP-{VERSION}-install.zip','w',zipfile.ZIP_DEFLATED) as z:
         z.writestr('docker-compose.yml', config)
         z.writestr('deployment/panel.yml',f'services:\n  panel:\n    image: ghcr.io/{repo}@{digest}\n')
-        z.write(BASE/'.env.example','.env.example')
+        for path in ('.env.example', 'install.sh', 'scripts/install.py'):
+            z.write(BASE / path, path)
 
 
 if __name__ == '__main__':

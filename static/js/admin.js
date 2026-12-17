@@ -49,7 +49,7 @@ window.addEventListener('popstate',()=>{navigate(location.pathname.split('/').po
 function ensureDraft(){
  if(draft)return;
  if(page==='rooms'){
-   draft={items:A.data.rooms.map(r=>({room:r.number,subject_id:r.subject_id||'',organization_ids:clone(r.organization_ids||[]),class_code:r.class_code,class_category:r.class_category,import_details:clone(r.import_details||{})})),meta:clone(A.data.session.meta),values:clone(A.data.session.values),session_id:A.data.session.id};
+   draft={items:A.data.rooms.map(r=>({room:r.number,subject_id:r.subject_id||'',extra_minutes:r.extra_minutes||0,organization_ids:clone(r.organization_ids||[]),class_code:r.class_code,class_category:r.class_category,import_details:clone(r.import_details||{})})),meta:clone(A.data.session.meta),values:clone(A.data.session.values),session_id:A.data.session.id};
    if(!Object.prototype.hasOwnProperty.call(draft.meta,'results_dates')){
      draft.meta.results_dates=Object.fromEntries(resultsDateGroups().map(g=>[g.key,draft.meta.results_date||'']));
      draft.meta.results_date='';
@@ -62,7 +62,7 @@ function ensureDraft(){
 }
 function presenceCell(room){
  const p=A.data.presence?.[room.number];
- const online=A.data.session.id===A.data.active_session_id&&p&&Date.now()-new Date(p.last_seen).getTime()<45000;
+ const online=A.data.session.id===A.data.active_session_id&&p&&Date.now()+(A.clockOffset||0)-new Date(p.last_seen).getTime()<45000;
  const media=A.data.media.find(m=>m.category==='instructions'&&m.name===room.audio_file);
  const stale=p&&p.audio_state==='ready'&&media&&p.audio_version!==media.sha256;
  const label=stale?'Новая версия':({ready:'Готово',loading:'Загрузка',missing:'Нет файла',error:'Ошибка',none:'—',unknown:'Проверка'})[p?.audio_state]||'—';
@@ -71,7 +71,7 @@ function presenceCell(room){
 }
 function metrics(){
  const rooms=A.data.rooms;
- const online=rooms.filter(r=>{const p=A.data.presence?.[r.number];return p&&Date.now()-new Date(p.last_seen).getTime()<45000;}).length;
+ const online=rooms.filter(r=>{const p=A.data.presence?.[r.number];return p&&Date.now()+(A.clockOffset||0)-new Date(p.last_seen).getTime()<45000;}).length;
  const list=[['Аудитории',rooms.length,'#6287d7'],['На связи',online,'#3cae87'],['Новых обращений',A.data.requests.filter(r=>r.state==='new').length,'#d4a04d'],['Завершили экзамен',rooms.filter(r=>r.statuses.exam_finished||
      ((A.data.table_columns||[]).includes('exam_finished')&&r.allowed_codes.includes('exam_finished')&&r.hq_marks?.includes('exam_finished'))).length,'#8d76c7']];
  return `<div class="metric-grid">${list.map(([label,value,accent])=>`<div class="metric-card" style="--accent:${accent}"><div class="metric-label">${label}</div><div class="metric-value">${value}</div></div>`).join('')}</div>`;
@@ -115,15 +115,52 @@ content.addEventListener('click',async event=>{
    await A.refresh().catch(()=>{});
  }finally{button.disabled=false;}
 });
+content.addEventListener('click',async event=>{
+ const button=event.target.closest('#roomsTable .hq-time-reset');
+ if(!button||button.disabled||page!=='dashboard')return;
+ const {session,active_session_id,rooms}=A.data;
+ const room=rooms.find(r=>r.number===button.dataset.room);
+ const timing=room?.timing;
+ if(session.id!==active_session_id||!timing?.start||timing.seq!==Number(button.dataset.seq))return;
+ const body={session_id:session.id,board_epoch:session.board_epoch,room:room.number,subject_id:room.subject_id,seq:timing.seq};
+ if(!confirm(`Сбросить время экзамена в аудитории ${room.number} (${time(timing.start)} – ${time(timing.end)})?\n\nНачало и окончание исчезнут в штабе и на панелях этой аудитории. Организатор сможет запустить отсчёт заново.`))return;
+ button.disabled=true;
+ try{
+   const result=await api('/api/admin/exam-time/reset',{method:'POST',body});
+   A.applyExamTime(result);
+   toast(`Аудитория ${room.number} — время экзамена сброшено`);
+ }catch(error){
+   toast(error.status===409?'Время или назначение уже изменилось. Проверьте строку аудитории.':error.message,'error');
+   await A.refresh().catch(()=>{});
+ }finally{button.disabled=false;}
+});
+function examTimeCells(room,archive){
+ const timing=room.timing;
+ if(!timing?.start)return archive?'<td>—</td>':'<td>—</td><td>—</td>';
+ const next=timing.start.slice(0,10)!==timing.end.slice(0,10)?' +1':'';
+ const reset=archive||A.data.session.id!==A.data.active_session_id?'':`<button type="button" class="hq-time-reset" data-room="${esc(room.number)}" data-seq="${timing.seq}" title="Сбросить время экзамена" aria-label="Сбросить время экзамена в аудитории ${esc(room.number)}">×</button>`;
+ const period=`<td class="exam-period" title="Основное время ${timing.duration_minutes} мин, дополнительное ${timing.extra_minutes} мин">${reset}${time(timing.start)} – ${time(timing.end)}${next}</td>`;
+ return period+(archive?'':room.statuses.exam_finished?'<td>—</td>':`<td class="exam-left" data-exam-end="${esc(timing.end)}"></td>`);
+}
+function updateExamRemaining(){
+ const now=Date.now()+(A.clockOffset||0);
+ for(const el of document.querySelectorAll('[data-exam-end]')){
+   const minutes=Math.max(0,Math.ceil((Date.parse(el.dataset.examEnd)-now)/60000));
+   el.textContent=[Math.floor(minutes/60),minutes%60].map(n=>String(n).padStart(2,'0')).join(':');
+ }
+}
+setInterval(updateExamRemaining,1000);
+window.addEventListener('ppe:exam-time',()=>{if(page==='dashboard'&&document.getElementById('roomsTable'))updateDashboard();});
 function roomsTable(archive=false){
  const rooms=A.data.rooms;
  const columns=A.data.event_types.filter(d=>d.show_in_table&&((A.data.table_columns||[]).includes(d.code)||A.data.rooms.some(r=>r.statuses[d.code])));
  const short={print_started:'Печать: начало',print_finished:'Печать: конец',exam_started:'Экзамен начат',exam_finished:'Экзамен завершён',listening_finished:'Аудирование',materials_exported:'Экспорт'};
  if(!rooms.length)return empty('Аудитории не найдены','Добавьте назначения в подготовке экзамена.');
- return `<div class="table-wrap"><table class="table hq-room-table"><thead><tr><th>Аудитория / предмет</th>${archive?'':'<th>Панель / инструкция</th>'}${columns.map(d=>`<th title="${esc(d.label)}">${esc(short[d.code]||d.label)}</th>`).join('')}${archive?'':'<th></th>'}</tr></thead><tbody>${rooms.map(r=>`<tr><td class="room-cell"><span class="room-primary"><span class="room-number">${esc(r.number)}</span><span class="room-subject" title="${esc(r.full_name||'Предмет не назначен')}">${esc((r.short_name||r.full_name||'—')+(r.room_role==='preparation'?' · подг.':r.room_role==='conduct'?' · пров.':''))}</span></span></td>${archive?'':`<td data-presence-room="${esc(r.number)}">${presenceCell(r)}</td>`}${columns.map(d=>`<td class="state-cell">${statusCell(r,d,archive)}</td>`).join('')}${archive?'':`<td><a class="board-open" href="/?room=${encodeURIComponent(r.number)}" target="_blank" rel="noopener" title="Открыть панель аудитории ${esc(r.number)}" aria-label="Открыть панель ${esc(r.number)}">↗</a></td>`}</tr>`).join('')}</tbody></table></div>`;
+ return `<div class="table-wrap"><table class="table hq-room-table"><thead><tr><th>Аудитория / предмет</th>${archive?'':'<th>Панель / инструкция</th>'}${archive?'<th>Начало – окончание</th>':'<th>Начало – окончание</th><th>Осталось</th>'}${columns.map(d=>`<th title="${esc(d.label)}">${esc(short[d.code]||d.label)}</th>`).join('')}${archive?'':'<th></th>'}</tr></thead><tbody>${rooms.map(r=>`<tr><td class="room-cell"><span class="room-primary"><span class="room-number">${esc(r.number)}</span><span class="room-subject" title="${esc(r.full_name||'Предмет не назначен')}">${esc((r.short_name||r.full_name||'—')+(r.room_role==='preparation'?' · подг.':r.room_role==='conduct'?' · пров.':''))}</span></span></td>${archive?'':`<td data-presence-room="${esc(r.number)}">${presenceCell(r)}</td>`}${examTimeCells(r,archive)}${columns.map(d=>`<td class="state-cell">${statusCell(r,d,archive)}</td>`).join('')}${archive?'':`<td><a class="board-open" href="/?room=${encodeURIComponent(r.number)}" target="_blank" rel="noopener" title="Открыть панель аудитории ${esc(r.number)}" aria-label="Открыть панель ${esc(r.number)}">↗</a></td>`}</tr>`).join('')}</tbody></table></div>`;
 }
 let roomObserver;
 function fitRoomRows(){
+ updateExamRemaining();
  const wrap=document.querySelector('#roomsTable .table-wrap'),table=wrap?.querySelector('table');if(!table)return;
  const height=wrap.clientHeight||wrap.getBoundingClientRect().height;
  const head=table.tHead?.offsetHeight||32;
@@ -238,21 +275,56 @@ function validateRoomDraft(){
  if(roomErrors.size){renderRoomRows();const index=roomErrors.keys().next().value;document.querySelector(`[data-room-index="${index}"][data-field="room"]`)?.focus();throw new Error('Проверьте выделенные номера аудиторий: '+roomErrors.get(index)+'.');}
  const empty=organizations().findIndex(o=>!o.name.trim()&&!o.code.trim());if(empty>=0){document.querySelector(`[data-organization-index="${empty}"]`)?.focus();throw new Error('Укажите школу в строке '+(empty+1)+' или удалите пустую строку.');}
 }
+function minuteTotal(subject,extra){
+ const base=subject?.duration_minutes;
+ if(!base)return 'Вручную';
+ const total=Number(base)+Number(extra||0);
+ return Number.isInteger(total)&&total>=base&&total<1440?'Всего '+total+' мин':'Проверьте время';
+}
 function renderRoomRows(){
  renderResultsDates();
  const target=document.getElementById('roomDraftTable');if(!target)return;
  const groups=subjectGroups();
- target.innerHTML=draft.items.length?`<div class="table-wrap"><table class="table room-assignment-table"><colgroup><col class="room-number-column"><col class="room-subject-column"><col class="room-role-column"><col class="room-class-column"><col class="room-schools-column"><col class="room-audio-column"><col class="room-actions-column"></colgroup><thead><tr><th>Кабинет</th><th>Предмет</th><th>Тип аудитории</th><th>Класс</th><th>Школы на плакате</th><th>Инструкция</th><th></th></tr></thead><tbody>${draft.items.map((r,i)=>{
+ target.innerHTML=draft.items.length?`<div class="table-wrap"><table class="table room-assignment-table"><colgroup><col class="room-number-column"><col class="room-subject-column"><col class="room-role-column"><col class="room-class-column"><col class="room-time-column"><col class="room-schools-column"><col class="room-audio-column"><col class="room-actions-column"></colgroup><thead><tr><th>Кабинет</th><th>Предмет</th><th>Тип аудитории</th><th>Класс</th><th>Доп. время, мин</th><th>Школы на плакате</th><th>Инструкция</th><th></th></tr></thead><tbody>${draft.items.map((r,i)=>{
    const subject=A.data.subjects.find(x=>x.id===r.subject_id),group=groups.find(g=>g.items.some(x=>x.id===r.subject_id));
    const ready=subject?.audio_file&&A.data.media.some(m=>m.category==='instructions'&&m.name===subject.audio_file);
-   return `<tr><td><select class="table-select ${roomErrors.has(i)?'input-invalid':''}" data-room-index="${i}" data-field="room" aria-label="Номер кабинета" aria-invalid="${roomErrors.has(i)}"><option value="">Выберите</option>${(A.data.room_registry||[]).map(item=>`<option value="${esc(item.number)}" ${r.room===item.number?'selected':''} ${draft.items.some((row,index)=>index!==i&&row.room===item.number)?'disabled':''}>${esc(item.number)}</option>`).join('')}</select>${roomErrors.has(i)?`<span class="field-error">${esc(roomErrors.get(i))}</span>`:''}</td><td><select class="table-select" data-room-group="${i}" aria-label="Предмет кабинета">${opts([['','Выберите предмет'],...groups.map(g=>[g.key,g.code+' · '+g.label])],group?.key||'')}</select>${!subject&&r.import_details?.subject_code?`<small class="import-field-note">Из PDF: ${esc(r.import_details.subject_code)} · ${esc(r.import_details.subject_name||'уточните предмет')}</small>`:''}</td><td>${group?.items.length>1?`<select class="table-select room-role-select" data-room-role="${i}" aria-label="Тип аудитории">${opts(group.items.map(x=>[x.id,roleLabels[x.room_role]]),r.subject_id)}</select>`:`<span class="room-role-label">${esc(roleLabels[subject?.room_role]||'—')}</span>`}</td><td class="room-class-cell"><input class="table-input" data-room-class="${i}" value="${esc(r.class_code??draft.meta.class_code??'')}" maxlength="3" aria-label="Класс аудитории ${esc(r.room)}">${r.class_category?.startsWith('ВП')?`<small title="Обозначение из ведомости; на бланке поле пустое">${esc(r.class_category)}</small>`:r.import_details?.class_missing?'<small class="import-field-note">Не найден</small>':''}</td><td>${schoolReview(r,i)}<div class="organization-tags">${organizationTags(r,i)}</div></td><td>${!subject?badge('Нет предмета','amber'):!subject.audio_file?badge('Не назначена','muted'):ready?badge('Готова','green'):badge('Нет файла','amber')}</td><td>${btn('Удалить','remove-room','btn btn-quiet btn-small',`data-index="${i}"`)}</td></tr>`;
+   return `<tr><td><select class="table-select ${roomErrors.has(i)?'input-invalid':''}" data-room-index="${i}" data-field="room" aria-label="Номер кабинета" aria-invalid="${roomErrors.has(i)}"><option value="">Выберите</option>${(A.data.room_registry||[]).map(item=>`<option value="${esc(item.number)}" ${r.room===item.number?'selected':''} ${draft.items.some((row,index)=>index!==i&&row.room===item.number)?'disabled':''}>${esc(item.number)}</option>`).join('')}</select>${roomErrors.has(i)?`<span class="field-error">${esc(roomErrors.get(i))}</span>`:''}</td><td><select class="table-select" data-room-group="${i}" aria-label="Предмет кабинета">${opts([['','Выберите предмет'],...groups.map(g=>[g.key,g.code+' · '+g.label])],group?.key||'')}</select>${!subject&&r.import_details?.subject_code?`<small class="import-field-note">Из PDF: ${esc(r.import_details.subject_code)} · ${esc(r.import_details.subject_name||'уточните предмет')}</small>`:''}</td><td>${group?.items.length>1?`<select class="table-select room-role-select" data-room-role="${i}" aria-label="Тип аудитории">${opts(group.items.map(x=>[x.id,roleLabels[x.room_role]]),r.subject_id)}</select>`:`<span class="room-role-label">${esc(roleLabels[subject?.room_role]||'—')}</span>`}</td><td class="room-class-cell"><input class="table-input" data-room-class="${i}" value="${esc(r.class_code??draft.meta.class_code??'')}" maxlength="3" aria-label="Класс аудитории ${esc(r.room)}">${r.class_category?.startsWith('ВП')?`<small title="Обозначение из ведомости; на бланке поле пустое">${esc(r.class_category)}</small>`:r.import_details?.class_missing?'<small class="import-field-note">Не найден</small>':''}</td><td><input type="number" step="1" min="0" max="1439" class="table-input" data-room-index="${i}" data-field="extra_minutes" aria-label="Дополнительное время, мин, аудитория ${esc(r.room)}" value="${esc(r.extra_minutes??0)}"><small class="time-total">${minuteTotal(subject,r.extra_minutes)}</small></td><td>${schoolReview(r,i)}<div class="organization-tags">${organizationTags(r,i)}</div></td><td>${!subject?badge('Нет предмета','amber'):!subject.audio_file?badge('Не назначена','muted'):ready?badge('Готова','green'):badge('Нет файла','amber')}</td><td>${btn('Удалить','remove-room','btn btn-quiet btn-small',`data-index="${i}"`)}</td></tr>`;
  }).join('')}</tbody></table></div>`:empty('Нет назначений на этот день',(A.data.room_registry||[]).length?'Выберите кабинеты и предметы.':'Сначала добавьте номера в реестр кабинетов.');
+}
+let displayConfig=null;
+const displayPending=new Map();
+const displayLabels={audio:'Аудиоинструкции',statuses:'Кнопки статусов',calls:'Кнопки вызова',auto_time:'Автоматический расчёт времени'};
+function syncDisplay(config){
+ if(config&&(!displayConfig||config.seq>=displayConfig.seq))displayConfig=config;
+ for(const el of content.querySelectorAll('[data-display]')){
+   const key=el.dataset.display;
+   el.disabled=displayPending.has(key);
+   el.checked=displayPending.get(key)??displayConfig?.[key]??true;
+ }
+}
+window.addEventListener('ppe:display',event=>syncDisplay(event.detail));
+function displayControls(){
+ syncDisplay(A.data.display);
+ const switches=Object.entries(displayLabels).map(([key,label])=>
+   `<label><input type="checkbox" data-display="${key}" ${(displayPending.get(key)??displayConfig?.[key]??true)?'checked':''} ${displayPending.has(key)?'disabled':''}>${label}</label>`).join('');
+ return card('Отображение в аудиториях','Изменения сразу видны во всех аудиториях и сохраняются для следующих дней.',
+   `<div class="display-switches">${switches}</div>`,'','display-controls');
+}
+async function changeDisplay(el){
+ const key=el.dataset.display,visible=el.checked;
+ displayPending.set(key,visible);
+ syncDisplay();
+ try{
+   const data=await api('/api/display-config',{method:'POST',body:{key,visible}});
+   syncDisplay(data.display);
+ }catch(error){toast(error.message,'error');}
+ finally{displayPending.delete(key);syncDisplay();}
 }
 function rooms(){
  ensureDraft();const meta=draft.meta;
  const systemIds=new Set(['region_code','organization_code','ppe_code','class_code','room_number','subject_code','subject_short_name','exam_date_dd','exam_date_mm','exam_date_yy']);
  const extra=(A.data.template.fields||[]).filter(f=>f.type==='grid'&&!systemIds.has(f.id));
- content.innerHTML=heading('День и кабинеты','',btn('Сохранить изменения','save-rooms','btn btn-primary'))+`<div class="day-settings-layout">`+card('Параметры экзамена','',`<div class="card-body"><div class="day-code-fields">${[['Код региона','region_code'],['Код ППЭ','ppe_code'],['Класс','class_code']].map(([label,key])=>field(label,key,meta[key]||'','text',`data-meta="${key}"`)).join('')}</div><div class="day-date-fields">${dateWidget('Дата экзамена','exam_date',meta.exam_date||'','data-meta="exam_date"')}</div>${extra.length?`<details><summary>Дополнительные поля бланка</summary><div class="field-grid">${extra.map(f=>field(f.label||f.id,f.id,draft.values[f.id]||'','text',`data-value-id="${esc(f.id)}" maxlength="${f.cols}"`)).join('')}</div></details>`:''}</div>`)+card('Школы и коды','Выберите нужные школы тегами для каждой аудитории.',`<div id="organizationTable" class="school-directory-scroll" role="region" aria-label="Школы и коды" tabindex="0"></div><div class="card-footer">${btn('+ Добавить школу','add-organization','btn btn-small')}</div>`)+resultsDatesCard()+`</div>`+((A.data.import_drafts||[]).length?`<div class="notice import-pending-notice"><span><strong>Данные из PDF требуют номера аудитории: ${A.data.import_drafts.length}.</strong> Найденные сведения сохранены.</span>${btn('Уточнить данные','review-import-drafts','btn btn-small')}</div>`:'')+card('Назначения аудиторий','Выберите кабинеты из общего реестра. Теги школ попадут на плакат аудитории.',`<div id="roomDraftTable"></div><div class="card-footer actions">${btn('+ Назначить кабинет','add-room','btn',draft.items.length>=(A.data.room_registry||[]).length?'disabled':'')}<a class="btn btn-quiet" href="/admin/room-registry" data-nav="room-registry">Реестр кабинетов</a></div>`);
+ content.innerHTML=heading('День и кабинеты','',btn('Сохранить изменения','save-rooms','btn btn-primary'))+displayControls()+`<div class="day-settings-layout">`+card('Параметры экзамена','',`<div class="card-body"><div class="day-code-fields">${[['Код региона','region_code'],['Код ППЭ','ppe_code'],['Класс','class_code']].map(([label,key])=>field(label,key,meta[key]||'','text',`data-meta="${key}"`)).join('')}</div><div class="day-date-fields">${dateWidget('Дата экзамена','exam_date',meta.exam_date||'','data-meta="exam_date"')}</div>${extra.length?`<details><summary>Дополнительные поля бланка</summary><div class="field-grid">${extra.map(f=>field(f.label||f.id,f.id,draft.values[f.id]||'','text',`data-value-id="${esc(f.id)}" maxlength="${f.cols}"`)).join('')}</div></details>`:''}</div>`)+card('Школы и коды','Выберите нужные школы тегами для каждой аудитории.',`<div id="organizationTable" class="school-directory-scroll" role="region" aria-label="Школы и коды" tabindex="0"></div><div class="card-footer">${btn('+ Добавить школу','add-organization','btn btn-small')}</div>`)+resultsDatesCard()+`</div>`+((A.data.import_drafts||[]).length?`<div class="notice import-pending-notice"><span><strong>Данные из PDF требуют номера аудитории: ${A.data.import_drafts.length}.</strong> Найденные сведения сохранены.</span>${btn('Уточнить данные','review-import-drafts','btn btn-small')}</div>`:'')+card('Назначения аудиторий','Выберите кабинеты из общего реестра. Теги школ попадут на плакат аудитории.',`<div id="roomDraftTable"></div><div class="card-footer actions">${btn('+ Назначить кабинет','add-room','btn',draft.items.length>=(A.data.room_registry||[]).length?'disabled':'')}<a class="btn btn-quiet" href="/admin/room-registry" data-nav="room-registry">Реестр кабинетов</a></div>`);
  renderOrganizations();renderRoomRows();
 }
 function renderRegistryRows(){
@@ -269,11 +341,14 @@ function registry(){
 function statusChips(subject){
  return selectedStatuses(subject).map(code=>{const d=A.data.event_types.find(d=>d.code===code);return d?`<span class="status-chip ${d.enabled?'':'is-off'}" title="${esc(d.enabled?d.label:'Выключено в каталоге событий: '+d.label)}">${esc(statusShort[code]||d.label)}${d.enabled?'':' · выкл.'}</span>`:'';}).join('')||'<span class="muted">Статусы не выбраны</span>';
 }
+function durationInput(subject,i){
+ return `<input class="table-input subject-duration" type="number" min="1" step="1" max="1439" aria-label="Длительность, мин, ${esc(subject.full_name)}" data-subject-index="${i}" data-field="duration_minutes" value="${esc(subject.duration_minutes??'')}" placeholder="—">`;
+}
 function renderSubjectRows(){
  const el=document.getElementById('subjectDraftTable');if(!el)return;
  const query=filters.catalogSearch.toLowerCase();
  const rows=draft.map((subject,index)=>({subject,index})).filter(({subject:x})=>(filters.catalogKind==='all'||x.exam_kind===filters.catalogKind)&&(!query||(x.full_name+' '+x.code+' '+(roleLabels[x.room_role]||'')).toLowerCase().includes(query)));
- el.innerHTML=rows.length?`<div class="table-wrap catalog-table-wrap"><table class="table catalog-table"><thead><tr><th>Предмет</th><th>Аудитория</th><th>Статусы панели</th><th>Аудиоинструкция</th><th></th></tr></thead><tbody>${rows.map(({subject:x,index:i})=>`<tr data-catalog-row="${esc(x.id)}"><td><div class="subject-title"><span class="subject-code">${esc(x.code||'—')}</span><div><strong>${esc(x.full_name)}</strong><span class="subtext">${esc(examLabels[x.exam_kind]||'Свой вариант')} · на бланке: ${esc(x.short_name||'—')}</span></div></div></td><td><span class="role-badge role-${esc(x.room_role)}">${esc(roleLabels[x.room_role]||'Обычная')}</span></td><td><div class="status-chips">${statusChips(x)}</div></td><td><select class="table-select catalog-audio-select" data-subject-index="${i}" data-field="audio_file" aria-label="Инструкция: ${esc(x.full_name)}">${audioOptions('instructions',x.audio_file)}</select><span class="subtext">${esc(x.audio_group_label||A.data.catalog?.audio_groups[x.audio_group]||'Индивидуальная инструкция')}</span></td><td>${btn('Настроить','subject-statuses','btn btn-small',`data-index="${i}"`)}</td></tr>`).join('')}</tbody></table></div>`:empty('Предметы не найдены','Измените поиск или фильтр.');
+ el.innerHTML=rows.length?`<div class="table-wrap catalog-table-wrap"><table class="table catalog-table"><thead><tr><th>Предмет</th><th>Аудитория</th><th>Длительность, мин</th><th>Статусы панели</th><th>Аудиоинструкция</th><th></th></tr></thead><tbody>${rows.map(({subject:x,index:i})=>`<tr data-catalog-row="${esc(x.id)}"><td><div class="subject-title"><span class="subject-code">${esc(x.code||'—')}</span><div><strong>${esc(x.full_name)}</strong><span class="subtext">${esc(examLabels[x.exam_kind]||'Свой вариант')} · на бланке: ${esc(x.short_name||'—')}</span></div></div></td><td><span class="role-badge role-${esc(x.room_role)}">${esc(roleLabels[x.room_role]||'Обычная')}</span></td><td>${durationInput(x,i)}</td><td><div class="status-chips">${statusChips(x)}</div></td><td><select class="table-select catalog-audio-select" data-subject-index="${i}" data-field="audio_file" aria-label="Инструкция: ${esc(x.full_name)}">${audioOptions('instructions',x.audio_file)}</select><span class="subtext">${esc(x.audio_group_label||A.data.catalog?.audio_groups[x.audio_group]||'Индивидуальная инструкция')}</span></td><td>${btn('Настроить','subject-statuses','btn btn-small',`data-index="${i}"`)}</td></tr>`).join('')}</tbody></table></div>`:empty('Предметы не найдены','Измените поиск или фильтр.');
 }
 function renderAudioGroups(){
  const labels={...(A.data.catalog?.audio_groups||{})};for(const subject of draft)if(subject.audio_group)labels[subject.audio_group]=subject.audio_group_label||labels[subject.audio_group]||subject.audio_group;const groups=Object.entries(labels);
@@ -663,7 +738,11 @@ document.addEventListener('input',event=>{
  if(el.dataset.registryIndex!==undefined){draft[Number(el.dataset.registryIndex)].number=el.value;markDirty();}
  if(el.dataset.meta){draft.meta[el.dataset.meta]=el.value;markDirty();if(el.dataset.meta==='class_code')document.querySelectorAll('[data-room-class]').forEach(input=>{if(draft.items[Number(input.dataset.roomClass)].class_code==null)input.value=el.value;});}
  if(el.dataset.valueId){draft.values[el.dataset.valueId]=el.value;markDirty();}
- if(el.dataset.roomIndex!==undefined){draft.items[Number(el.dataset.roomIndex)][el.dataset.field]=el.value;markDirty();}
+ if(el.dataset.roomIndex!==undefined){
+   const row=draft.items[Number(el.dataset.roomIndex)];
+   row[el.dataset.field]=el.value;markDirty();
+   if(el.dataset.field==='extra_minutes')el.nextElementSibling.textContent=minuteTotal(A.data.subjects.find(s=>s.id===row.subject_id),el.value);
+ }
  if(el.dataset.subjectIndex!==undefined){draft[Number(el.dataset.subjectIndex)][el.dataset.field]=el.value;markDirty();}
  if(el.dataset.soundIndex!==undefined){draft.items[Number(el.dataset.soundIndex)][el.dataset.field]=el.dataset.field==='volume'?Number(el.value)/100:el.value;markDirty();}
  if(el.dataset.notification){draft[el.dataset.notification]=el.dataset.notification==='default_volume'?Number(el.value)/100:Number(el.value);markDirty();}
@@ -671,6 +750,7 @@ document.addEventListener('input',event=>{
 });
 document.addEventListener('change',async event=>{
  const el=event.target;
+ if(el.matches('[data-display]')){await changeDisplay(el);return;}
  if(el.closest('[data-import-row]')){updateDayImportSelection();return;}
  if(el.dataset.schoolsChecked!==undefined){draft.items[Number(el.dataset.schoolsChecked)].schools_checked=el.checked;markDirty();return;}
  if(el.name==='activate'&&el.form?.id==='newSessionForm'){updateNewDayActivation(el.form);return;}
@@ -683,14 +763,14 @@ document.addEventListener('change',async event=>{
  if(el.matches('[data-date-picker]')){const text=el.closest('.date-widget').querySelector('[data-date-text]');const parts=el.value.split('-');text.value=parts.length===3?parts.reverse().join('.'):'';text.dispatchEvent(new Event('input',{bubbles:true}));}
  if(el.type==='file'&&el.id.startsWith('upload-')){const name=document.getElementById('filename-'+el.id.slice(7));if(name)name.textContent=el.files?.[0]?.name||'Файл не выбран';}
  if(el.id==='upload-instructions'){const options=document.getElementById('zipOptions');if(options)options.hidden=!el.files?.[0]?.name.toLowerCase().endsWith('.zip');}
- if(el.matches('[data-room-index][data-field="room"]')){draft.items[Number(el.dataset.roomIndex)].room=el.value;roomErrors.delete(Number(el.dataset.roomIndex));markDirty();renderRoomRows();}
+ if(el.matches('[data-room-index][data-field="room"]')){draft.items[Number(el.dataset.roomIndex)].room=el.value;draft.items[Number(el.dataset.roomIndex)].extra_minutes=0;roomErrors.delete(Number(el.dataset.roomIndex));markDirty();renderRoomRows();}
  if(el.id==='sessionSelect'){try{if(A.dirty&&!confirm('Перейти к другому дню без сохранения?')){el.value=A.data.session.id;return;}draft=null;roomErrors.clear();if(page==='rooms')A.preparedSessionId=Number(el.value);await A.selectSession(el.value);render();}catch(error){toast(error.message,'error');el.value=A.data.session.id;}}
  if(el.id==='requestFilter'){filters.requestState=el.value;updateDashboard();}
  if(el.id==='subjectFilter'){filters.subject=el.value;updateDashboard();}
  if(el.id==='journalKind'){filters.journalKind=el.value;journal();}
  if(el.matches('[data-room-index][data-field="subject_id"]'))renderRoomRows();
- if(el.dataset.roomGroup!==undefined){const group=subjectGroups().find(g=>g.key===el.value);draft.items[Number(el.dataset.roomGroup)].subject_id=group?.items[0]?.id||'';markDirty();renderRoomRows();}
- if(el.dataset.roomRole!==undefined){draft.items[Number(el.dataset.roomRole)].subject_id=el.value;markDirty();renderRoomRows();}
+ if(el.dataset.roomGroup!==undefined){draft.items[Number(el.dataset.roomGroup)].extra_minutes=0;const group=subjectGroups().find(g=>g.key===el.value);draft.items[Number(el.dataset.roomGroup)].subject_id=group?.items[0]?.id||'';markDirty();renderRoomRows();}
+ if(el.dataset.roomRole!==undefined){draft.items[Number(el.dataset.roomRole)].extra_minutes=0;draft.items[Number(el.dataset.roomRole)].subject_id=el.value;markDirty();renderRoomRows();}
  if(el.dataset.audioGroup){if(el.value==='__mixed__')return;draft.filter(s=>s.audio_group===el.dataset.audioGroup).forEach(s=>s.audio_file=el.value);markDirty();renderSubjectRows();}
  if(el.id==='presetReset')refreshPresetPreview();
  if(el.form?.id==='subjectForm'&&el.name==='status_code')el.form.elements.automatic.checked=false;

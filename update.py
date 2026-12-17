@@ -13,8 +13,9 @@ from pathlib import Path
 
 from ppe import VERSION, release
 
-PANEL = 'ppe-panel'
-AGENT = 'ppe-updater'
+PANEL = os.getenv('PPE_PANEL_NAME') or 'ppe-panel'
+AGENT = os.getenv('PPE_UPDATER_NAME') or 'ppe-updater'
+EXPECTED_PROJECT = os.getenv('PPE_EXPECTED_PROJECT')
 DATA = Path('/data')
 BACKUPS = Path('/backups')
 DEPLOY = Path('/deployment')
@@ -64,7 +65,7 @@ def inspect(name):
 
 
 def find_id(name):
-    return docker('ps','-aq','--no-trunc','--filter',f'name=^/{name}$')
+    return docker('ps','-aq','--no-trunc','--filter',f'name=^/{re.escape(name)}$')
 
 
 def health(ident, attempts=1):
@@ -140,16 +141,21 @@ def failure_reason(exc):
     return type(exc).__name__
 
 
-def settings():
+def verify_pair(old):
     agent = inspect(AGENT)
-    old = inspect(PANEL)
     labels = old['Config']['Labels']
     own = agent['Config']['Labels']
     project = own.get(PROJ)
-    if (not project or labels.get(PROJ) != project or own.get(SERVICE) != AGENT
-            or labels.get(SERVICE) != PANEL or len(old['Mounts']) != 1
+    if (not project or labels.get(PROJ) != project or (EXPECTED_PROJECT and project != EXPECTED_PROJECT)
+            or own.get(SERVICE) != 'ppe-updater' or labels.get(SERVICE) != 'ppe-panel' or len(old['Mounts']) != 1
             or not same_source(data_path(old, '/app/data'), data_path(agent, '/data'))):
         raise Failure('Сервисы должны принадлежать одному проекту Compose и использовать общую папку data.')
+    return agent
+
+
+def settings():
+    old = inspect(PANEL)
+    agent = verify_pair(old)
     if not (DATA / 'ppe.sqlite3').is_file() or not SPEC.is_file() or SPEC.is_symlink():
         raise Failure('Проверьте файлы data/ppe.sqlite3 и deployment/panel.yml.')
     networks = old['NetworkSettings']['Networks']
@@ -188,6 +194,8 @@ def create_panel(config, image, stamp):
             '--label','ppe.operation='+stamp]
     # The stopped panel has exactly one verified bind. Reuse it without
     # translating a Windows path on the Linux side of Docker Desktop.
+    if PANEL != 'ppe-panel':
+        args.extend(['--network-alias', 'ppe-panel'])
     args.extend(['--volumes-from',old['Id']+':rw'])
     for k, v in labels.items():
         if k.startswith('com.docker.compose.') and k not in ('com.docker.compose.image','com.docker.compose.replace'):
@@ -229,7 +237,13 @@ def recover():
     stamp = tx['stamp']
     backup = BACKUPS / stamp
     ident = tx['id']
+    if tx.get('panel','ppe-panel') != PANEL or tx.get('agent','ppe-updater') != AGENT:
+        raise Failure('Данные восстановления относятся к другой установке.')
     running = find_id(PANEL)
+    if running:
+        verify_pair(inspect(running))
+    if tx['phase'] != 'committed' or find_id('ppe-old-'+stamp) == ident:
+        verify_pair(inspect(ident))
     if tx['phase'] == 'committed':
         if not running or running == ident or inspect(running)['Config']['Labels'].get('ppe.operation') != stamp:
             raise Failure('Проверьте состояние нового контейнера.')
@@ -281,7 +295,7 @@ def deploy(config, old_version, target, image, report):
     check_before_stop(old, image)
     backup.mkdir(mode=0o700)
     shutil.copyfile(SPEC,backup/'panel.yml')
-    tx = dict(stamp=stamp,id=ident,version=old_version,target=target)
+    tx = dict(stamp=stamp,id=ident,panel=PANEL,agent=AGENT,version=old_version,target=target)
 
     def phase(value):
         atomic(TX,json.dumps({**tx,'phase':value}))
@@ -399,7 +413,7 @@ def serve():
         except (Failure,OSError,subprocess.SubprocessError) as e:
             report('unavailable',str(e) if isinstance(e,Failure) else 'Нет доступа к Docker.')
             time.sleep(8)
-    print('Готов к обновлению', REPO, f'(ppe-updater {VERSION})', flush=True)
+    print('Готов к обновлению', REPO, f'({AGENT} {VERSION})', flush=True)
     beat=0
     while True:
         if time.monotonic()>=beat:
